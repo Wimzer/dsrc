@@ -35,6 +35,12 @@ public class squad_member extends script.base_script
     public static final String SCRIPTVAR_MOVE_EPOCH = PREFIX + "moveEpoch";
     public static final String SCRIPTVAR_MOVE_GENERATION = PREFIX + "moveGeneration";
     public static final String SCRIPTVAR_MOVE_TARGET = PREFIX + "moveTarget";
+    public static final String SCRIPTVAR_PATROL_RETRY_PENDING = PREFIX + "patrolRetryPending";
+    public static final String SCRIPTVAR_PATROL_RETRY_COUNT = PREFIX + "patrolRetryCount";
+    public static final String SCRIPTVAR_PATROL_RETRY_INDEX = PREFIX + "patrolRetryIndex";
+    public static final String SCRIPTVAR_PATROL_RETRY_ORIGIN = PREFIX + "patrolRetryOrigin";
+    public static final String SCRIPTVAR_PATROL_RETRY_EXHAUSTED = PREFIX + "patrolRetryExhausted";
+    public static final int MAX_PATROL_RETRIES = 3;
     public static final String SCRIPTVAR_FORMATION_SEQUENCE = PREFIX + "formationSequence";
     public static final String SCRIPTVAR_FORMATION_ACTIVE_SEQUENCE = PREFIX + "formationActiveSequence";
     public static final String SCRIPTVAR_FORMATION_EPOCH = PREFIX + "formationEpoch";
@@ -349,6 +355,7 @@ public class squad_member extends script.base_script
             setObjVar(self, OBJVAR_GENERATION, generation);
             if (changed)
             {
+                clearPatrolRetry(self);
                 removeObjVar(self, OBJVAR_PERMISSION);
                 clearMoveCommand(self);
                 stopFormationChecks(self);
@@ -370,6 +377,7 @@ public class squad_member extends script.base_script
         }
         if ("combat".equals(command))
         {
+            utils.removeScriptVar(self, SCRIPTVAR_PATROL_RETRY_PENDING);
             removeObjVar(self, OBJVAR_PERMISSION);
             stopFormationChecks(self);
             clearFormationHold(self);
@@ -595,7 +603,8 @@ public class squad_member extends script.base_script
         }
         setObjVar(actor, OBJVAR_PERMISSION, generation);
         setMovementWalk(actor);
-        if (aiGetMovementState(actor) == MOVEMENT_PATROL)
+        if (aiGetMovementState(actor) == MOVEMENT_PATROL
+                && !utils.hasScriptVar(actor, SCRIPTVAR_PATROL_RETRY_PENDING))
         {
             return;
         }
@@ -607,16 +616,103 @@ public class squad_member extends script.base_script
         if (getIntObjVar(actor, OBJVAR_PATROL_EPOCH) == epoch
                 && getIntObjVar(actor, OBJVAR_PATROL_GENERATION) == generation)
         {
-            // There is no script API for a native current-waypoint index.  Never
-            // reset a same-load route to point zero merely because another calm
-            // callback stopped movement.
-            commandFailure(actor, "patrolInterrupted");
+            // A healthy/saved native patrol above keeps its exact cursor. Only a
+            // lost/failed patrol uses the authored forward-recovery contract.
+            patrolDiagnostic(actor, "patrolInterrupted");
+            retryInterruptedPatrol(actor, route, epoch, generation);
             return;
         }
+        clearPatrolRetry(actor);
         stop(actor);
         ai_lib.setPatrolPath(actor, route, 0);
         setObjVar(actor, OBJVAR_PATROL_EPOCH, epoch);
         setObjVar(actor, OBJVAR_PATROL_GENERATION, generation);
+    }
+
+    public void clearPatrolRetry(obj_id actor) throws InterruptedException
+    {
+        utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_PENDING);
+        utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_COUNT);
+        utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_INDEX);
+        utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_ORIGIN);
+        utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_EXHAUSTED);
+    }
+
+    public boolean patrolRetryEligible(obj_id actor, int epoch, int generation) throws InterruptedException
+    {
+        if (!managed(actor) || isDead(actor) || ai_lib.isIncapacitated(actor)
+                || ai_lib.isInCombat(actor) || aiIsTethered(actor) || hasSuspendedMovement(actor)
+                || getIntObjVar(actor, OBJVAR_ROLE) != squad_state.ROLE_LEADER
+                || epoch != getIntObjVar(actor, OBJVAR_PATROL_EPOCH)
+                || generation != getIntObjVar(actor, OBJVAR_PATROL_GENERATION))
+        {
+            return false;
+        }
+        obj_id coordinator = getObjIdObjVar(actor, OBJVAR_COORDINATOR);
+        if (!isIdValid(coordinator) || !exists(coordinator)
+                || getIntObjVar(coordinator, squad_coordinator.OBJVAR_EPOCH) != epoch
+                || getIntObjVar(coordinator, squad_coordinator.OBJVAR_GENERATION) != generation
+                || getIntObjVar(coordinator, squad_coordinator.OBJVAR_STATE) != squad_state.PATROLLING
+                || getBooleanObjVar(coordinator, squad_coordinator.OBJVAR_CASUALTY)
+                || getIntObjVar(coordinator, squad_coordinator.OBJVAR_COMBAT_MASK) != 0
+                || getIntObjVar(coordinator, squad_coordinator.OBJVAR_RECOVERY_MASK) != 0
+                || utils.getIntScriptVar(coordinator, squad_coordinator.SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0)
+        {
+            return false;
+        }
+        obj_id[] roster = getObjIdArrayObjVar(coordinator, squad_coordinator.OBJVAR_MEMBERS);
+        return roster != null && roster.length == squad_state.ROLE_COUNT && roster[squad_state.ROLE_LEADER] == actor;
+    }
+
+    public void retryInterruptedPatrol(obj_id actor, location[] route, int epoch, int generation) throws InterruptedException
+    {
+        if (!patrolRetryEligible(actor, epoch, generation))
+        {
+            return;
+        }
+        location at = getLocation(actor);
+        int nearest = -1;
+        float distance = Float.MAX_VALUE;
+        for (int index = 0; index < route.length; index++)
+        {
+            if (sameSpace(at, route[index]) && groundFormationDistance(at, route[index]) < distance)
+            {
+                nearest = index;
+                distance = groundFormationDistance(at, route[index]);
+            }
+        }
+        if (nearest < 0)
+        {
+            return;
+        }
+        location origin = utils.getLocationScriptVar(actor, SCRIPTVAR_PATROL_RETRY_ORIGIN);
+        // Actual progress, not merely accepting a path request, ends a failure episode.
+        if (origin == null || !sameSpace(at, origin) || groundFormationDistance(at, origin) > 0.5f)
+        {
+            clearPatrolRetry(actor);
+            utils.setScriptVar(actor, SCRIPTVAR_PATROL_RETRY_ORIGIN, new location(at));
+            utils.setScriptVar(actor, SCRIPTVAR_PATROL_RETRY_INDEX, nearest);
+        }
+        int count = utils.getIntScriptVar(actor, SCRIPTVAR_PATROL_RETRY_COUNT);
+        utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_PENDING);
+        if (count >= Math.min(MAX_PATROL_RETRIES, route.length - 1))
+        {
+            if (!utils.hasScriptVar(actor, SCRIPTVAR_PATROL_RETRY_EXHAUSTED))
+            {
+                utils.setScriptVar(actor, SCRIPTVAR_PATROL_RETRY_EXHAUSTED, 1);
+                commandFailure(actor, "patrolRetryExhausted");
+            }
+            return;
+        }
+        int next = (utils.getIntScriptVar(actor, SCRIPTVAR_PATROL_RETRY_INDEX) + 1) % route.length;
+        utils.setScriptVar(actor, SCRIPTVAR_PATROL_RETRY_INDEX, next);
+        utils.setScriptVar(actor, SCRIPTVAR_PATROL_RETRY_COUNT, count + 1);
+        removeObjVar(actor, OBJVAR_FAILURE);
+        squad_monitor.event(getObjIdObjVar(actor, OBJVAR_COORDINATOR), "patrolRetry",
+                "actor=" + actor + " attempt=" + (count + 1) + " nearestAuthored=" + (nearest + 1)
+                + " startAuthored=" + (next + 1) + " epoch=" + epoch + " generation=" + generation);
+        stop(actor);
+        ai_lib.setPatrolPath(actor, route, next);
     }
 
     public void restoreFollow(obj_id actor, obj_id leader, float offsetX, float offsetZ, int epoch, int generation) throws InterruptedException
@@ -1091,6 +1187,14 @@ public class squad_member extends script.base_script
             removeObjVar(self, OBJVAR_PERMISSION);
             commandFailure(self, kind + "PathNotFound");
         }
+        else if (patrolRetryEligible(self, getIntObjVar(self, OBJVAR_EPOCH), getIntObjVar(self, OBJVAR_GENERATION))
+                && !utils.hasScriptVar(self, SCRIPTVAR_PATROL_RETRY_PENDING))
+        {
+            // Native failure is reported before endBehavior; defer through the normal
+            // tokened coordinator command instead of replacing native movement inline.
+            utils.setScriptVar(self, SCRIPTVAR_PATROL_RETRY_PENDING, 1);
+            notifyCoordinator(self, "calmReady");
+        }
         return SCRIPT_CONTINUE;
     }
 
@@ -1174,6 +1278,7 @@ public class squad_member extends script.base_script
 
     public int OnUnloadedFromMemory(obj_id self) throws InterruptedException
     {
+        clearPatrolRetry(self);
         notifyCoordinator(self, "unloaded");
         utils.removeScriptVar(self, SCRIPTVAR_ACK);
         stopFormationChecks(self);

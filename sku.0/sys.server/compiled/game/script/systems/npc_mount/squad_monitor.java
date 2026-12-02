@@ -23,8 +23,10 @@ public class squad_monitor extends script.base_script
     // player structures).  One grid row per message keeps each script call small.
     public static final String CENSUS = "squadMonitorCensus";
     public static final float CENSUS_DELAY = 60.0f;
-    public static final float CENSUS_X0 = 3150.0f, CENSUS_X1 = 3830.0f;
-    public static final float CENSUS_Z0 = -5150.0f, CENSUS_Z1 = -4430.0f;
+    // All three authored routes/spawns, including run 21's abandoned outer loop,
+    // plus >=60 m, rounded outward: 21 queries per row, 25 one-second rows.
+    public static final float CENSUS_X0 = 3080.0f, CENSUS_X1 = 3880.0f;
+    public static final float CENSUS_Z0 = -5200.0f, CENSUS_Z1 = -4240.0f;
     public static final float CENSUS_STEP = 40.0f;
     public static final float CENSUS_RANGE = 30.0f;
     public static final float CENSUS_MIN_RADIUS = 0.25f;
