@@ -885,7 +885,9 @@ public class squad_member extends script.base_script
     }
 
     // How far an escort is from where it should be; the coordinator and the escort's own
-    // check both use this.  Fanned out: distance to its slot beside and behind the leader.
+    // check both use this. Ground formation error is horizontal: a slope must not make
+    // an escort at its X/Z slot wait forever to reach the leader's different height.
+    // Fanned out: distance to its slot beside and behind the leader.
     // Single file: the escort walks the leader's trail, so it is in place whenever it is no
     // further from the leader in a straight line than its trail distance (-offsetZ).
     public static float formationGap(obj_id leader, obj_id escort, float offsetX, float offsetZ) throws InterruptedException
@@ -894,10 +896,17 @@ public class squad_member extends script.base_script
         if (offsetX == 0.0f && offsetZ < 0.0f)
         {
             location lead = getLocation(leader);
-            return sameSpace(position, lead) ? Math.max(0.0f, getDistance(position, lead) + offsetZ) : Float.MAX_VALUE;
+            return sameSpace(position, lead) ? Math.max(0.0f, groundFormationDistance(position, lead) + offsetZ) : Float.MAX_VALUE;
         }
         location desired = formationSlot(leader, offsetX, offsetZ);
-        return sameSpace(position, desired) ? getDistance(position, desired) : Float.MAX_VALUE;
+        return sameSpace(position, desired) ? groundFormationDistance(position, desired) : Float.MAX_VALUE;
+    }
+
+    public static float groundFormationDistance(location first, location second)
+    {
+        float dx = first.x - second.x;
+        float dz = first.z - second.z;
+        return (float)Math.sqrt(dx * dx + dz * dz);
     }
 
     public static location formationSlot(obj_id leader, float offsetX, float offsetZ) throws InterruptedException
