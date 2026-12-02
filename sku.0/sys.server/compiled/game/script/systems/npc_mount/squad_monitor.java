@@ -30,6 +30,11 @@ public class squad_monitor extends script.base_script
     public static final float CENSUS_STEP = 40.0f;
     public static final float CENSUS_RANGE = 30.0f;
     public static final float CENSUS_MIN_RADIUS = 0.25f;
+    public static final String TERRAIN_TABLE = "datatables/npc_mount/terrain_surveys.iff";
+    public static final String TERRAIN = "squadMonitorTerrain";
+    public static final String TERRAIN_PREFIX = "npcMountSquad.terrain.";
+    public static final String OBJVAR_TERRAIN_DONE = TERRAIN_PREFIX + "done";
+    public static final int TERRAIN_MAX_ROWS = 256, TERRAIN_MAX_COLUMNS = 25;
 
     public squad_monitor()
     {
@@ -41,6 +46,124 @@ public class squad_monitor extends script.base_script
         params.put("token", utils.getIntScriptVar(coordinator, SCRIPTVAR_TOKEN));
         params.put("row", 0);
         messageTo(coordinator, CENSUS, params, CENSUS_DELAY, false);
+        startTerrainSurvey(coordinator);
+    }
+
+    public static boolean validTerrainPlan(dictionary p)
+    {
+        if (p == null || p.getString("id") == null || p.getString("id").length() == 0)
+        {
+            return false;
+        }
+        String[] fields = {"x0", "z0", "x1", "z1", "step", "halfWidth"};
+        for (String field : fields)
+        {
+            float value = p.getFloat(field);
+            if (value != value || Math.abs(value) > 8192.0f)
+            {
+                return false;
+            }
+        }
+        float step = p.getFloat("step"), width = p.getFloat("halfWidth");
+        float dx = p.getFloat("x1") - p.getFloat("x0"), dz = p.getFloat("z1") - p.getFloat("z0");
+        float length = (float) Math.sqrt(dx * dx + dz * dz);
+        return length > 0.0f && step >= 10.0f && step <= 100.0f && width >= step && width <= 300.0f
+                && terrainRows(p) <= TERRAIN_MAX_ROWS && terrainColumns(p) <= TERRAIN_MAX_COLUMNS;
+    }
+
+    public static int terrainRows(dictionary p)
+    {
+        float dx = p.getFloat("x1") - p.getFloat("x0"), dz = p.getFloat("z1") - p.getFloat("z0");
+        return (int) Math.ceil(Math.sqrt(dx * dx + dz * dz) / p.getFloat("step")) + 1;
+    }
+
+    public static int terrainColumns(dictionary p)
+    {
+        return 2 * (int) Math.floor(p.getFloat("halfWidth") / p.getFloat("step")) + 1;
+    }
+
+    public static void startTerrainSurvey(obj_id coordinator) throws InterruptedException
+    {
+        // One versioned, finite survey for the scout only. The city census and
+        // the three existing squads do not expand to cover the whole planet.
+        if (!dataTableOpen(TERRAIN_TABLE))
+        {
+            return;
+        }
+        for (int row = 0; row < dataTableGetNumRows(TERRAIN_TABLE); row++)
+        {
+            if (!dataTableGetString(TERRAIN_TABLE, row, "profile").equals(
+                    getStringObjVar(coordinator, squad_coordinator.OBJVAR_PROFILE)))
+            {
+                continue;
+            }
+            dictionary p = new dictionary();
+            p.put("id", dataTableGetString(TERRAIN_TABLE, row, "name"));
+            String[] fields = {"x0", "z0", "x1", "z1", "step", "halfWidth"};
+            for (String field : fields)
+            {
+                p.put(field, dataTableGetFloat(TERRAIN_TABLE, row, field));
+            }
+            if (!validTerrainPlan(p) || p.getString("id").equals(getStringObjVar(coordinator, OBJVAR_TERRAIN_DONE)))
+            {
+                return;
+            }
+            int token = utils.getIntScriptVar(coordinator, SCRIPTVAR_TOKEN);
+            if (token == utils.getIntScriptVar(coordinator, TERRAIN_PREFIX + "token")
+                    && p.getString("id").equals(utils.getStringScriptVar(coordinator, TERRAIN_PREFIX + "id")))
+            {
+                return;
+            }
+            location at = getLocation(coordinator);
+            if (at == null || !"tatooine".equals(at.area) || isIdValid(at.cell))
+            {
+                return;
+            }
+            utils.setScriptVar(coordinator, TERRAIN_PREFIX + "token", token);
+            utils.setScriptVar(coordinator, TERRAIN_PREFIX + "id", p.getString("id"));
+            utils.setScriptVar(coordinator, TERRAIN_PREFIX + "row", 0);
+            p.put("token", token);
+            p.put("row", 0);
+            event(coordinator, "terrainBegin", "id=" + p.getString("id") + " rows=" + terrainRows(p)
+                    + " columns=" + terrainColumns(p) + " x0=" + p.getFloat("x0") + " z0=" + p.getFloat("z0")
+                    + " x1=" + p.getFloat("x1") + " z1=" + p.getFloat("z1")
+                    + " step=" + p.getFloat("step") + " halfWidth=" + p.getFloat("halfWidth"));
+            messageTo(coordinator, TERRAIN, p, CENSUS_DELAY, false);
+            return;
+        }
+    }
+
+    public static void terrainRow(obj_id coordinator, dictionary p) throws InterruptedException
+    {
+        if (!current(coordinator, p) || !validTerrainPlan(p)
+                || !p.getString("id").equals(utils.getStringScriptVar(coordinator, TERRAIN_PREFIX + "id"))
+                || p.getString("id").equals(getStringObjVar(coordinator, OBJVAR_TERRAIN_DONE))
+                || p.getInt("row") != utils.getIntScriptVar(coordinator, TERRAIN_PREFIX + "row") || p.getInt("row") < 0)
+        {
+            return;
+        }
+        int row = p.getInt("row"), rows = terrainRows(p), columns = terrainColumns(p);
+        if (row >= rows)
+        {
+            setObjVar(coordinator, OBJVAR_TERRAIN_DONE, p.getString("id"));
+            event(coordinator, "terrainDone", "id=" + p.getString("id") + " rows=" + rows
+                    + " columns=" + columns + " samples=" + rows * columns);
+            return;
+        }
+        float dx = p.getFloat("x1") - p.getFloat("x0"), dz = p.getFloat("z1") - p.getFloat("z0");
+        float length = (float) Math.sqrt(dx * dx + dz * dz);
+        float along = Math.min(row * p.getFloat("step"), length);
+        for (int column = 0; column < columns; column++)
+        {
+            float across = (column - columns / 2) * p.getFloat("step");
+            float x = p.getFloat("x0") + dx / length * along - dz / length * across;
+            float z = p.getFloat("z0") + dz / length * along + dx / length * across;
+            event(coordinator, "terrainSample", "id=" + p.getString("id") + " row=" + row + " column=" + column
+                    + " x=" + tenth(x) + " y=" + tenth(getHeightAtLocation(x, z)) + " z=" + tenth(z));
+        }
+        utils.setScriptVar(coordinator, TERRAIN_PREFIX + "row", row + 1);
+        p.put("row", row + 1);
+        messageTo(coordinator, TERRAIN, p, 1.0f, false);
     }
 
     // Logs every solid exterior non-creature object within range of one row of grid points.

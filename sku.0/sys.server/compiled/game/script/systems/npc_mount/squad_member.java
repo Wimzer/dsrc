@@ -677,7 +677,7 @@ public class squad_member extends script.base_script
         }
         clearPatrolRetry(actor);
         stop(actor);
-        ai_lib.setPatrolPath(actor, route, start);
+        startPatrolAt(actor, route, start);
         setObjVar(actor, OBJVAR_PATROL_EPOCH, epoch);
         setObjVar(actor, OBJVAR_PATROL_GENERATION, generation);
     }
@@ -689,6 +689,23 @@ public class squad_member extends script.base_script
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_INDEX);
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_ORIGIN);
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_EXHAUSTED);
+    }
+
+    public void startPatrolAt(obj_id actor, location[] route, int start) throws InterruptedException
+    {
+        // base_class.patrol(location[], ..., startPoint) forwards zero to native.
+        // Only a NEW patrol needs a cyclic reorder. Never rotate/replace an
+        // existing or suspended native patrol; those retain their real cursor.
+        location[] ordered = route;
+        if (start != 0)
+        {
+            ordered = new location[route.length];
+            for (int i = 0; i < route.length; i++)
+            {
+                ordered[i] = route[(start + i) % route.length];
+            }
+        }
+        ai_lib.setPatrolPath(actor, ordered, 0);
     }
 
     public void setPatrolPace(obj_id actor) throws InterruptedException
@@ -786,7 +803,7 @@ public class squad_member extends script.base_script
                 + " startAuthored=" + (next + 1) + " epoch=" + epoch + " generation=" + generation);
         stop(actor);
         setPatrolPace(actor);
-        ai_lib.setPatrolPath(actor, route, next);
+        startPatrolAt(actor, route, next);
     }
 
     public void restoreFollow(obj_id actor, obj_id leader, float offsetX, float offsetZ, int epoch, int generation) throws InterruptedException

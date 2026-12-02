@@ -300,6 +300,12 @@ public class squad_coordinator extends script.base_script
         return SCRIPT_CONTINUE;
     }
 
+    public int squadMonitorTerrain(obj_id self, dictionary params) throws InterruptedException
+    {
+        squad_monitor.terrainRow(self, params);
+        return SCRIPT_CONTINUE;
+    }
+
     public int squadMonitorHeartbeat(obj_id self, dictionary params) throws InterruptedException
     {
         if (!squad_monitor.current(self, params))
