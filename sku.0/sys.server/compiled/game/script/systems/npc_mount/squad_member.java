@@ -35,6 +35,7 @@ public class squad_member extends script.base_script
     public static final String SCRIPTVAR_MOVE_EPOCH = PREFIX + "moveEpoch";
     public static final String SCRIPTVAR_MOVE_GENERATION = PREFIX + "moveGeneration";
     public static final String SCRIPTVAR_MOVE_TARGET = PREFIX + "moveTarget";
+    public static final String SCRIPTVAR_DEPART_ATTEMPT = PREFIX + "departAttempt";
     public static final String SCRIPTVAR_PATROL_RETRY_PENDING = PREFIX + "patrolRetryPending";
     public static final String SCRIPTVAR_PATROL_RETRY_COUNT = PREFIX + "patrolRetryCount";
     public static final String SCRIPTVAR_PATROL_RETRY_INDEX = PREFIX + "patrolRetryIndex";
@@ -325,6 +326,8 @@ public class squad_member extends script.base_script
         notice.put("role", hasObjVar(actor, OBJVAR_ROLE) ? getIntObjVar(actor, OBJVAR_ROLE) : squad_state.ROLE_INVALID);
         notice.put("epoch", hasObjVar(actor, OBJVAR_EPOCH) ? getIntObjVar(actor, OBJVAR_EPOCH) : 0);
         notice.put("generation", hasObjVar(actor, OBJVAR_GENERATION) ? getIntObjVar(actor, OBJVAR_GENERATION) : 0);
+        notice.put("departAttempt", utils.getIntScriptVar(actor, SCRIPTVAR_DEPART_ATTEMPT));
+        notice.put("failure", hasObjVar(actor, OBJVAR_FAILURE) ? getStringObjVar(actor, OBJVAR_FAILURE) : "");
         messageTo(coordinator, "squadEvent", notice, 0.0f, false);
     }
 
@@ -407,6 +410,12 @@ public class squad_member extends script.base_script
         }
         if ("depart".equals(command))
         {
+            int attempt = params.getInt("departAttempt");
+            if (!squad_coordinator.currentDepartureOrder(getObjIdObjVar(self, OBJVAR_COORDINATOR), self, attempt, epoch, generation))
+            {
+                return SCRIPT_CONTINUE;
+            }
+            utils.setScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT, attempt);
             stopFormationChecks(self);
             clearFormationHold(self);
             beginPath(self, params.getLocation("target"), "depart", epoch, generation);
@@ -424,7 +433,8 @@ public class squad_member extends script.base_script
             if (getIntObjVar(self, OBJVAR_ROLE) == squad_state.ROLE_LEADER)
             {
                 clearFormationHold(self);
-                restorePatrol(self, params.getLocationArray("route"), epoch, generation);
+                clearMoveCommand(self);
+                restorePatrol(self, params.getLocationArray("route"), epoch, generation, params.getInt("patrolStart"));
             }
             return SCRIPT_CONTINUE;
         }
@@ -558,6 +568,19 @@ public class squad_member extends script.base_script
         {
             return;
         }
+        if ("depart".equals(kind) && sameSpace(getLocation(actor), target) && getDistance(actor, target) <= 1.5f)
+        {
+            if (hasSuspendedMovement(actor))
+            {
+                resumeMovement(actor);
+            }
+            stop(actor);
+            clearMoveCommand(actor);
+            removeObjVar(actor, OBJVAR_PERMISSION);
+            squad_monitor.event(getObjIdObjVar(actor, OBJVAR_COORDINATOR), "departAlreadyArrived", "actor=" + actor);
+            notifyCoordinator(actor, "departed");
+            return;
+        }
         boolean same = moveCommandMatches(actor, kind, epoch, generation, target);
         setObjVar(actor, OBJVAR_PERMISSION, generation);
         setMovementWalk(actor);
@@ -607,12 +630,25 @@ public class squad_member extends script.base_script
         utils.setScriptVar(actor, SCRIPTVAR_MOVE_EPOCH, epoch);
         utils.setScriptVar(actor, SCRIPTVAR_MOVE_GENERATION, generation);
         utils.setScriptVar(actor, SCRIPTVAR_MOVE_TARGET, target);
+        if ("depart".equals(kind))
+        {
+            squad_monitor.event(getObjIdObjVar(actor, OBJVAR_COORDINATOR), "departCommand", "actor=" + actor
+                    + " attempt=" + utils.getIntScriptVar(actor, SCRIPTVAR_DEPART_ATTEMPT)
+                    + " targetX=" + squad_monitor.tenth(target.x) + " targetY=" + squad_monitor.tenth(target.y)
+                    + " targetZ=" + squad_monitor.tenth(target.z) + " distance=" + squad_monitor.tenth(getDistance(actor, target)));
+        }
         pathTo(actor, target);
     }
 
     public void restorePatrol(obj_id actor, location[] route, int epoch, int generation) throws InterruptedException
     {
-        if (route == null || route.length < 3 || route.length > 128 || ai_lib.isInCombat(actor) || aiIsTethered(actor))
+        restorePatrol(actor, route, epoch, generation, 0);
+    }
+
+    public void restorePatrol(obj_id actor, location[] route, int epoch, int generation, int start) throws InterruptedException
+    {
+        if (route == null || route.length < 3 || route.length > 128 || start < 0 || start >= route.length
+                || ai_lib.isInCombat(actor) || aiIsTethered(actor))
         {
             return;
         }
@@ -639,7 +675,7 @@ public class squad_member extends script.base_script
         }
         clearPatrolRetry(actor);
         stop(actor);
-        ai_lib.setPatrolPath(actor, route, 0);
+        ai_lib.setPatrolPath(actor, route, start);
         setObjVar(actor, OBJVAR_PATROL_EPOCH, epoch);
         setObjVar(actor, OBJVAR_PATROL_GENERATION, generation);
     }
@@ -1188,6 +1224,10 @@ public class squad_member extends script.base_script
         location target = utils.getLocationScriptVar(self, SCRIPTVAR_MOVE_TARGET);
         if (target == null || getDistance(self, target) > 1.5f)
         {
+            if ("depart".equals(kind))
+            {
+                patrolDiagnostic(self, "departCompletionNotAtTarget");
+            }
             // Native path callbacks carry no squad token.  Keep the current
             // command intact when a completion cannot be reconciled physically.
             return SCRIPT_CONTINUE;
@@ -1215,6 +1255,15 @@ public class squad_member extends script.base_script
             // tokened coordinator command instead of replacing native movement inline.
             utils.setScriptVar(self, SCRIPTVAR_PATROL_RETRY_PENDING, 1);
             notifyCoordinator(self, "calmReady");
+        }
+        return SCRIPT_CONTINUE;
+    }
+
+    public int OnMoveMoving(obj_id self) throws InterruptedException
+    {
+        if (currentMoveCommand(self) && "depart".equals(utils.getStringScriptVar(self, SCRIPTVAR_MOVE_KIND)))
+        {
+            patrolDiagnostic(self, "departMoving");
         }
         return SCRIPT_CONTINUE;
     }

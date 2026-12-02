@@ -51,6 +51,14 @@ public class squad_coordinator extends script.base_script
     public static final String SCRIPTVAR_FORMATION_HOLD_LEADER = PREFIX + "formationHoldLeader";
     public static final String SCRIPTVAR_FORMATION_HELD = PREFIX + "formationHeld";
     public static final String SCRIPTVAR_FORMATION_RESUMING = PREFIX + "formationResuming";
+    public static final String SCRIPTVAR_DEPART_ATTEMPT = PREFIX + "departAttempt";
+    public static final String SCRIPTVAR_DEPART_INDEX = PREFIX + "departIndex";
+    public static final String SCRIPTVAR_DEPART_PROGRESS = PREFIX + "departProgress";
+    public static final String SCRIPTVAR_DEPART_PROGRESS_TIME = PREFIX + "departProgressTime";
+    public static final String SCRIPTVAR_DEPART_DEADLINE = PREFIX + "departDeadline";
+    public static final String SCRIPTVAR_PATROL_START = PREFIX + "patrolStart";
+    public static final int MAX_DEPART_ATTEMPTS = 3;
+    public static final int DEPART_STALL_SECONDS = 15;
 
     public squad_coordinator()
     {
@@ -292,6 +300,7 @@ public class squad_coordinator extends script.base_script
         {
             return SCRIPT_CONTINUE;
         }
+        checkDeparture(self);
         int state = getIntObjVar(self, OBJVAR_STATE);
         if (squad_monitor.COORDINATE_CHAT && hasObjVar(self, OBJVAR_MEMBERS))
         {
@@ -518,8 +527,9 @@ public class squad_coordinator extends script.base_script
         }
         if ("departed".equals(event))
         {
-            if (role == squad_state.ROLE_LEADER && getIntObjVar(self, OBJVAR_STATE) == squad_state.DEPARTING)
+            if (role == squad_state.ROLE_LEADER && currentDepartureOrder(self, actor, params.getInt("departAttempt"), eventEpoch, eventGeneration))
             {
+                utils.setScriptVar(self, SCRIPTVAR_PATROL_START, utils.getIntScriptVar(self, SCRIPTVAR_DEPART_INDEX));
                 setState(self, squad_state.PATROLLING);
                 sendPatrolFormation(self, false);
             }
@@ -568,6 +578,11 @@ public class squad_coordinator extends script.base_script
         if ("commandFailed".equals(event))
         {
             fail(self, "memberCommandFailed:" + role);
+            if (role == squad_state.ROLE_LEADER && currentDepartureOrder(self, actor, params.getInt("departAttempt"), eventEpoch, eventGeneration)
+                    && "departPathNotFound".equals(params.getString("failure")))
+            {
+                advanceDeparture(self, "pathNotFound");
+            }
         }
         return SCRIPT_CONTINUE;
     }
@@ -764,9 +779,116 @@ public class squad_coordinator extends script.base_script
         removeObjVar(self, OBJVAR_CASUALTY);
         setMask(self, OBJVAR_COMBAT_MASK, 0);
         setMask(self, OBJVAR_RECOVERY_MASK, 0);
-        sendCommand(self, leader, squad_state.ROLE_LEADER, "depart");
+        utils.setScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT, 1);
+        utils.setScriptVar(self, SCRIPTVAR_DEPART_INDEX, 0);
+        utils.setScriptVar(self, SCRIPTVAR_PATROL_START, 0);
+        sendDepartureAttempt(self, "initial");
         sendMovementForRole(self, squad_state.ROLE_ESCORT_1, false);
         sendMovementForRole(self, squad_state.ROLE_ESCORT_2, false);
+    }
+
+    public static boolean currentDepartureOrder(obj_id coordinator, obj_id actor, int attempt, int epoch, int generation) throws InterruptedException
+    {
+        if (!isIdValid(coordinator) || !exists(coordinator) || attempt <= 0 || epoch <= 0 || generation <= 0
+                || getIntObjVar(coordinator, OBJVAR_STATE) != squad_state.DEPARTING
+                || getIntObjVar(coordinator, OBJVAR_EPOCH) != epoch || getIntObjVar(coordinator, OBJVAR_GENERATION) != generation
+                || utils.getIntScriptVar(coordinator, SCRIPTVAR_DEPART_ATTEMPT) != attempt)
+        {
+            return false;
+        }
+        obj_id[] roster = getObjIdArrayObjVar(coordinator, OBJVAR_MEMBERS);
+        return roster != null && roster.length == squad_state.ROLE_COUNT && roster[squad_state.ROLE_LEADER] == actor;
+    }
+
+    public void sendDepartureAttempt(obj_id self, String reason) throws InterruptedException
+    {
+        location[] route = patrolRoute(self);
+        int index = utils.getIntScriptVar(self, SCRIPTVAR_DEPART_INDEX);
+        obj_id leader = members(self)[squad_state.ROLE_LEADER];
+        if (route == null || index < 0 || index >= route.length || !memberMatchesRole(self, leader, squad_state.ROLE_LEADER))
+        {
+            fail(self, "departureOrder");
+            return;
+        }
+        location at = getLocation(leader);
+        int now = getGameTime();
+        int seconds = Math.min(120, Math.max(30, (int) Math.ceil(getDistance(at, route[index])) + 15));
+        utils.setScriptVar(self, SCRIPTVAR_DEPART_PROGRESS, new location(at));
+        utils.setScriptVar(self, SCRIPTVAR_DEPART_PROGRESS_TIME, now);
+        utils.setScriptVar(self, SCRIPTVAR_DEPART_DEADLINE, now + seconds);
+        squad_monitor.event(self, "departAttempt", "actor=" + leader + " reason=" + reason
+                + " attempt=" + utils.getIntScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT) + " authored=" + (index + 1)
+                + " x=" + squad_monitor.tenth(at.x) + " y=" + squad_monitor.tenth(at.y) + " z=" + squad_monitor.tenth(at.z)
+                + " targetX=" + squad_monitor.tenth(route[index].x) + " targetY=" + squad_monitor.tenth(route[index].y)
+                + " targetZ=" + squad_monitor.tenth(route[index].z) + " distance=" + squad_monitor.tenth(getDistance(at, route[index]))
+                + " movement=" + aiGetMovementState(leader) + " epoch=" + getIntObjVar(self, OBJVAR_EPOCH)
+                + " generation=" + getIntObjVar(self, OBJVAR_GENERATION));
+        sendCommand(self, leader, squad_state.ROLE_LEADER, "depart");
+    }
+
+    // Uses the existing five-second monitor chain, only while departing.
+    public void checkDeparture(obj_id self) throws InterruptedException
+    {
+        if (getIntObjVar(self, OBJVAR_STATE) != squad_state.DEPARTING || !allMembersCalm(self)
+                || mask(self, OBJVAR_COMBAT_MASK) != 0 || mask(self, OBJVAR_RECOVERY_MASK) != 0
+                || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != squad_state.ALL_MEMBERS)
+        {
+            return;
+        }
+        obj_id leader = members(self)[squad_state.ROLE_LEADER];
+        location[] route = patrolRoute(self);
+        int index = utils.getIntScriptVar(self, SCRIPTVAR_DEPART_INDEX);
+        if (route == null || index < 0 || index >= route.length || !utils.hasScriptVar(self, SCRIPTVAR_DEPART_DEADLINE))
+        {
+            return;
+        }
+        location at = getLocation(leader);
+        if (squad_member.sameSpace(at, route[index]) && getDistance(at, route[index]) <= 1.5f)
+        {
+            sendCommand(self, leader, squad_state.ROLE_LEADER, "depart");
+            return;
+        }
+        int now = getGameTime();
+        location last = utils.getLocationScriptVar(self, SCRIPTVAR_DEPART_PROGRESS);
+        if (last == null || !squad_member.sameSpace(at, last) || squad_member.groundFormationDistance(at, last) > 0.5f)
+        {
+            utils.setScriptVar(self, SCRIPTVAR_DEPART_PROGRESS, new location(at));
+            utils.setScriptVar(self, SCRIPTVAR_DEPART_PROGRESS_TIME, now);
+        }
+        if (now >= utils.getIntScriptVar(self, SCRIPTVAR_DEPART_DEADLINE))
+        {
+            advanceDeparture(self, "deadline");
+        }
+        else if (now - utils.getIntScriptVar(self, SCRIPTVAR_DEPART_PROGRESS_TIME) >= DEPART_STALL_SECONDS)
+        {
+            advanceDeparture(self, aiGetMovementState(leader) == MOVEMENT_IDLE ? "noStartOrStopped" : "noProgress");
+        }
+    }
+
+    public void advanceDeparture(obj_id self, String reason) throws InterruptedException
+    {
+        location[] route = patrolRoute(self);
+        if (getIntObjVar(self, OBJVAR_STATE) != squad_state.DEPARTING || route == null || !allMembersCalm(self)
+                || mask(self, OBJVAR_COMBAT_MASK) != 0 || mask(self, OBJVAR_RECOVERY_MASK) != 0
+                || getBooleanObjVar(self, OBJVAR_CASUALTY))
+        {
+            return;
+        }
+        int attempt = utils.getIntScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT);
+        int next = (utils.getIntScriptVar(self, SCRIPTVAR_DEPART_INDEX) + 1) % route.length;
+        utils.setScriptVar(self, SCRIPTVAR_DEPART_INDEX, next);
+        if (attempt >= MAX_DEPART_ATTEMPTS)
+        {
+            utils.setScriptVar(self, SCRIPTVAR_PATROL_START, next);
+            squad_monitor.event(self, "departFallback", "reason=" + reason + " attempts=" + attempt + " startAuthored=" + (next + 1));
+            fail(self, "departureFallback:" + reason);
+            setState(self, squad_state.PATROLLING);
+            sendPatrolFormation(self, false);
+            return;
+        }
+        utils.setScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT, attempt + 1);
+        squad_monitor.event(self, "departRetry", "reason=" + reason + " attempt=" + (attempt + 1));
+        sendDepartureAttempt(self, reason);
     }
 
     public void sendPatrolFormation(obj_id self, boolean resume) throws InterruptedException
@@ -817,7 +939,10 @@ public class squad_coordinator extends script.base_script
         order.put("epoch", getIntObjVar(self, OBJVAR_EPOCH));
         order.put("generation", getIntObjVar(self, OBJVAR_GENERATION));
         order.put("leader", members(self)[squad_state.ROLE_LEADER]);
-        order.put("target", "depart".equals(command) ? route[0] : getLocationObjVar(self, OBJVAR_ASSEMBLY));
+        int departIndex = utils.getIntScriptVar(self, SCRIPTVAR_DEPART_INDEX);
+        order.put("target", "depart".equals(command) ? route[departIndex] : getLocationObjVar(self, OBJVAR_ASSEMBLY));
+        order.put("departAttempt", utils.getIntScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT));
+        order.put("patrolStart", utils.getIntScriptVar(self, SCRIPTVAR_PATROL_START));
         order.put("route", route);
         location offset = formationOffset(self, role);
         order.put("offsetX", offset.x);
@@ -895,7 +1020,7 @@ public class squad_coordinator extends script.base_script
         }
         else if (state == squad_state.DEPARTING)
         {
-            sendCommand(self, members(self)[squad_state.ROLE_LEADER], squad_state.ROLE_LEADER, "depart");
+            sendDepartureAttempt(self, "recovery");
             sendMovementForRole(self, squad_state.ROLE_ESCORT_1, false);
             sendMovementForRole(self, squad_state.ROLE_ESCORT_2, false);
         }
