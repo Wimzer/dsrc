@@ -1008,7 +1008,57 @@ public class squad_member extends script.base_script
     public void commandFailure(obj_id actor, String stage) throws InterruptedException
     {
         setObjVar(actor, OBJVAR_FAILURE, stage);
+        patrolDiagnostic(actor, stage);
         notifyCoordinator(actor, "commandFailed");
+    }
+
+    // Event-driven evidence only. Authored nearest/next are NOT the inaccessible native
+    // patrol cursor. Never replace a lost native patrol or guess a restart index here.
+    public void patrolDiagnostic(obj_id actor, String reason) throws InterruptedException
+    {
+        if (!managed(actor) || getIntObjVar(actor, OBJVAR_ROLE) != squad_state.ROLE_LEADER)
+        {
+            return;
+        }
+        obj_id coordinator = getObjIdObjVar(actor, OBJVAR_COORDINATOR);
+        location at = getLocation(actor);
+        if (!isIdValid(coordinator) || !exists(coordinator) || at == null)
+        {
+            return;
+        }
+        String detail = "actor=" + actor + " reason=" + reason + " movement=" + aiGetMovementState(actor)
+                + " suspended=" + (hasSuspendedMovement(actor) ? 1 : 0)
+                + " patrolEpoch=" + getIntObjVar(actor, OBJVAR_PATROL_EPOCH)
+                + " x=" + squad_monitor.tenth(at.x) + " y=" + squad_monitor.tenth(at.y)
+                + " z=" + squad_monitor.tenth(at.z) + " groundY=" + squad_monitor.tenth(getHeightAtLocation(at.x, at.z));
+        location[] route = utils.getLocationArrayScriptVar(coordinator, squad_coordinator.SCRIPTVAR_ROUTE);
+        int nearest = -1;
+        float distance = Float.MAX_VALUE;
+        if (route != null)
+        {
+            for (int index = 0; index < route.length; index++)
+            {
+                if (sameSpace(at, route[index]))
+                {
+                    float gap = groundFormationDistance(at, route[index]);
+                    if (gap < distance)
+                    {
+                        nearest = index;
+                        distance = gap;
+                    }
+                }
+            }
+        }
+        if (nearest >= 0)
+        {
+            int next = (nearest + 1) % route.length;
+            detail += " nearestAuthored=" + (nearest + 1) + " distanceXZ=" + squad_monitor.tenth(distance)
+                    + " nearestY=" + squad_monitor.tenth(route[nearest].y)
+                    + " nextAuthored=" + (next + 1) + " nextX=" + squad_monitor.tenth(route[next].x)
+                    + " nextY=" + squad_monitor.tenth(route[next].y) + " nextZ=" + squad_monitor.tenth(route[next].z)
+                    + " nextGroundY=" + squad_monitor.tenth(getHeightAtLocation(route[next].x, route[next].z));
+        }
+        squad_monitor.event(coordinator, "patrolDiagnostic", detail);
     }
 
     public int OnMovePathComplete(obj_id self) throws InterruptedException
@@ -1033,6 +1083,7 @@ public class squad_member extends script.base_script
 
     public int OnMovePathNotFound(obj_id self) throws InterruptedException
     {
+        patrolDiagnostic(self, "pathNotFound");
         if (currentMoveCommand(self))
         {
             String kind = utils.getStringScriptVar(self, SCRIPTVAR_MOVE_KIND);
@@ -1077,6 +1128,10 @@ public class squad_member extends script.base_script
     // only movement appropriate to its current state.
     public int resumeDefaultCalmBehavior(obj_id self, dictionary params) throws InterruptedException
     {
+        if (getIntObjVar(self, OBJVAR_PATROL_EPOCH) > 0)
+        {
+            patrolDiagnostic(self, "calmCallback");
+        }
         signal(self, "calmReady");
         return SCRIPT_CONTINUE;
     }
