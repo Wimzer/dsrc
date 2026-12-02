@@ -12,6 +12,8 @@ public class squad_monitor extends script.base_script
     public static final String HEARTBEAT = "squadMonitorHeartbeat";
     public static final String SCRIPTVAR_TOKEN = "npcMountSquad.monitor.token";
     public static final float HEARTBEAT_SECONDS = 5.0f;
+    // Temporary nearby spatial-say diagnostic; disable here without changing the timer.
+    public static final boolean COORDINATE_CHAT = true;
     // Unobserved AI hibernates and stops moving.  Keep squad actors active for this long
     // after they were last observed, as npc/cb_deflarian_courier.java does for its route.
     public static final float HIBERNATION_DELAY = 5.0f * 24.0f * 60.0f * 60.0f;

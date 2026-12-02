@@ -288,6 +288,21 @@ public class squad_coordinator extends script.base_script
             return SCRIPT_CONTINUE;
         }
         int state = getIntObjVar(self, OBJVAR_STATE);
+        if (squad_monitor.COORDINATE_CHAT && hasObjVar(self, OBJVAR_MEMBERS))
+        {
+            obj_id leader = members(self)[squad_state.ROLE_LEADER];
+            if (validMountedLeader(leader))
+            {
+                location at = getLocation(leader);
+                if (at != null && !isIdValid(at.cell))
+                {
+                    String status = formationHoldActive(self) ? "holding" : squad_monitor.stateName(state);
+                    chat.chat(leader, "patrol " + getStringObjVar(self, OBJVAR_PROFILE)
+                            + " at /way " + at.area + " " + Math.round(at.x) + " " + Math.round(at.z)
+                            + " (" + status + ")");
+                }
+            }
+        }
         if (squad_monitor.heartbeatState(state) && hasObjVar(self, OBJVAR_MEMBERS))
         {
             obj_id[] current = members(self);

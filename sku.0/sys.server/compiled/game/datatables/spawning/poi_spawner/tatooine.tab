@@ -357,5 +357,13 @@ s	c	c	c	c	c	f	i	s	f	s	i[1]	i[1]
 1095643	3422	5	-5120	tatooine	0	180	1	dewback	0	systems.npc_mount.encounter_setup	1	0
 1095644	3414	5	-5123	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
 1095645	3414	5	-5117	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
+1095646	3755	5	-4980	tatooine	0	180	1	gcw_city_mos_eisley_mounted_sergeant	0	systems.npc_mount.squad_member,systems.npc_mount.encounter_setup	1	0
+1095647	3757	5	-4980	tatooine	0	180	1	dewback	0	systems.npc_mount.encounter_setup	1	0
+1095648	3749	5	-4983	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
+1095649	3749	5	-4977	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
+1095650	3505	5	-4447.5	tatooine	0	180	1	gcw_city_mos_eisley_mounted_sergeant	0	systems.npc_mount.squad_member,systems.npc_mount.encounter_setup	1	0
+1095651	3507	5	-4447.5	tatooine	0	180	1	dewback	0	systems.npc_mount.encounter_setup	1	0
+1095652	3499	5	-4450.5	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
+1095653	3499	5	-4444.5	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
 10890330						30	5	tusken_raider_zealot	5		0
 6717738	-2894.8	7.6	2056.2	tatooine	1261651		1	tatooine_wald_customer		conversation.tatooine_wald_customer	1
