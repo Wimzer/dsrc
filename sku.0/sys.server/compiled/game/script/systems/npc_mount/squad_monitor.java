@@ -107,10 +107,11 @@ public class squad_monitor extends script.base_script
         }
     }
 
-    // Heartbeat positions only while the squad is moving as a squad.
+    // Include assembly: otherwise a squad blocked at departure is completely silent.
     public static boolean heartbeatState(int state)
     {
-        return state == squad_state.DEPARTING || state == squad_state.PATROLLING || state == squad_state.REGROUPING;
+        return state == squad_state.ASSEMBLING || state == squad_state.DEPARTING
+                || state == squad_state.PATROLLING || state == squad_state.REGROUPING;
     }
 
     public static float tenth(float value)
@@ -130,7 +131,8 @@ public class squad_monitor extends script.base_script
             return key + "=none";
         }
         return key + "=" + actor + "@" + tenth(at.x) + "," + tenth(at.z)
-                + (hasCondition(actor, CONDITION_HIBERNATING) ? "~hibernating" : "");
+                + (hasCondition(actor, CONDITION_HIBERNATING) ? "~hibernating" : "")
+                + " " + key + "Y=" + tenth(at.y);
     }
 
     // Starts a new heartbeat chain; an older chain stops at its next tick.

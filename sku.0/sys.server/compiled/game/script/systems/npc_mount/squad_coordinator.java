@@ -148,6 +148,11 @@ public class squad_coordinator extends script.base_script
             fail(self, "assemblyLocation");
             return false;
         }
+        // The exterior egg's authored Y can be below the ground outside the city.
+        // Preserve its durable X/Z origin, but assemble and regroup on the terrain,
+        // just as loadRoute projects every patrol point onto the terrain.
+        assembly = new location(assembly);
+        assembly.y = getHeightAtLocation(assembly.x, assembly.z);
         location[] route = loadRoute(routeName, assembly);
         if (route == null)
         {
@@ -303,7 +308,7 @@ public class squad_coordinator extends script.base_script
                 }
             }
         }
-        if (squad_monitor.heartbeatState(state) && hasObjVar(self, OBJVAR_MEMBERS))
+        if (squad_monitor.heartbeatState(state))
         {
             obj_id[] current = members(self);
             String detail = "state=" + squad_monitor.stateName(state)
@@ -312,6 +317,16 @@ public class squad_coordinator extends script.base_script
                     + " " + squad_monitor.where("leader", current[squad_state.ROLE_LEADER])
                     + " " + squad_monitor.where("e1", current[squad_state.ROLE_ESCORT_1])
                     + " " + squad_monitor.where("e2", current[squad_state.ROLE_ESCORT_2]);
+            if (state == squad_state.ASSEMBLING)
+            {
+                location assembly = getLocationObjVar(self, OBJVAR_ASSEMBLY);
+                detail += " occupied=" + occupiedMask(self) + " ready=" + mask(self, OBJVAR_READY_MASK)
+                        + " assembled=" + currentAssembledMask(self)
+                        + " mounted=" + (validMountedLeader(current[squad_state.ROLE_LEADER]) ? 1 : 0)
+                        + " calm=" + (allMembersCalm(self) ? 1 : 0)
+                        + " assembly=" + (assembly == null ? "none" : squad_monitor.tenth(assembly.x)
+                        + "," + squad_monitor.tenth(assembly.y) + "," + squad_monitor.tenth(assembly.z));
+            }
             for (int role = squad_state.ROLE_ESCORT_1; role <= squad_state.ROLE_ESCORT_2; role++)
             {
                 if (living(current[role]))
