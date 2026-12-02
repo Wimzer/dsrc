@@ -314,6 +314,7 @@ public class squad_coordinator extends script.base_script
         }
         checkDeparture(self);
         checkCalmLeaderProgress(self);
+        squad_member.observeSoloPatrol(self);
         int state = getIntObjVar(self, OBJVAR_STATE);
         if (squad_monitor.COORDINATE_CHAT && hasObjVar(self, OBJVAR_MEMBERS))
         {

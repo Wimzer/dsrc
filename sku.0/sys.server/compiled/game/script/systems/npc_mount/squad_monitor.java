@@ -67,7 +67,7 @@ public class squad_monitor extends script.base_script
         float step = p.getFloat("step"), width = p.getFloat("halfWidth");
         float dx = p.getFloat("x1") - p.getFloat("x0"), dz = p.getFloat("z1") - p.getFloat("z0");
         float length = (float) Math.sqrt(dx * dx + dz * dz);
-        return length > 0.0f && step >= 10.0f && step <= 100.0f && width >= step && width <= 300.0f
+        return length > 0.0f && step >= 10.0f && step <= 100.0f && width >= step && width <= 600.0f
                 && terrainRows(p) <= TERRAIN_MAX_ROWS && terrainColumns(p) <= TERRAIN_MAX_COLUMNS;
     }
 

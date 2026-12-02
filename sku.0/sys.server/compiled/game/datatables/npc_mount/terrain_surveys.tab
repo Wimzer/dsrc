@@ -1,3 +1,3 @@
 name	profile	x0	z0	x1	z1	step	halfWidth
 s	s	f	f	f	f	f	f
-scout_low_corridor_01	mos_eisley_speeder_scout	3120	-4880	-500	-3300	25	150
+scout_low_corridor_02	mos_eisley_speeder_scout	3120	-4880	-1100	-3550	50	600

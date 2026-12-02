@@ -42,6 +42,9 @@ public class squad_member extends script.base_script
     public static final String SCRIPTVAR_PATROL_RETRY_ORIGIN = PREFIX + "patrolRetryOrigin";
     public static final String SCRIPTVAR_PATROL_RETRY_EXHAUSTED = PREFIX + "patrolRetryExhausted";
     public static final int MAX_PATROL_RETRIES = 3;
+    public static final String SCRIPTVAR_SOLO_SAMPLE = PREFIX + "soloPatrolSample";
+    public static final String SCRIPTVAR_SOLO_DIRECTION = PREFIX + "soloPatrolDirection";
+    public static final String SCRIPTVAR_SOLO_INDEX = PREFIX + "soloPatrolIndex";
     public static final String SCRIPTVAR_FORMATION_SEQUENCE = PREFIX + "formationSequence";
     public static final String SCRIPTVAR_FORMATION_ACTIVE_SEQUENCE = PREFIX + "formationActiveSequence";
     public static final String SCRIPTVAR_FORMATION_EPOCH = PREFIX + "formationEpoch";
@@ -361,6 +364,7 @@ public class squad_member extends script.base_script
             if (changed)
             {
                 clearPatrolRetry(self);
+                clearSoloPatrolHint(self);
                 removeObjVar(self, OBJVAR_PERMISSION);
                 clearMoveCommand(self);
                 stopFormationChecks(self);
@@ -676,6 +680,7 @@ public class squad_member extends script.base_script
             return;
         }
         clearPatrolRetry(actor);
+        clearSoloPatrolHint(actor);
         stop(actor);
         startPatrolAt(actor, route, start);
         setObjVar(actor, OBJVAR_PATROL_EPOCH, epoch);
@@ -722,6 +727,109 @@ public class squad_member extends script.base_script
         }
     }
 
+    public static void clearSoloPatrolHint(obj_id actor) throws InterruptedException
+    {
+        utils.removeScriptVar(actor, SCRIPTVAR_SOLO_SAMPLE);
+        utils.removeScriptVar(actor, SCRIPTVAR_SOLO_DIRECTION);
+        utils.removeScriptVar(actor, SCRIPTVAR_SOLO_INDEX);
+    }
+
+    public static void observeSoloPatrol(obj_id coordinator) throws InterruptedException
+    {
+        // Recovery hint only, on the existing heartbeat. Never steer/restart a
+        // healthy native patrol or infer its cursor from the first spatial tie.
+        if (!squad_binding.soloProfile(coordinator)
+                || getIntObjVar(coordinator, squad_coordinator.OBJVAR_STATE) != squad_state.PATROLLING)
+        {
+            return;
+        }
+        obj_id[] roster = getObjIdArrayObjVar(coordinator, squad_coordinator.OBJVAR_MEMBERS);
+        obj_id actor = roster == null || roster.length != squad_state.ROLE_COUNT ? null : roster[squad_state.ROLE_LEADER];
+        if (!managed(actor) || ai_lib.isInCombat(actor) || aiIsTethered(actor)
+                || hasSuspendedMovement(actor) || aiGetMovementState(actor) != MOVEMENT_PATROL)
+        {
+            return;
+        }
+        nearestPatrolPoint(actor, utils.getLocationArrayScriptVar(coordinator, squad_coordinator.SCRIPTVAR_ROUTE));
+    }
+
+    public static int nearestPatrolPoint(obj_id actor, location[] route) throws InterruptedException
+    {
+        location at = getLocation(actor);
+        if (at == null || route == null || route.length == 0)
+        {
+            return -1;
+        }
+        boolean solo = squad_binding.soloProfile(getObjIdObjVar(actor, OBJVAR_COORDINATOR));
+        location direction = null;
+        int anchor = -1;
+        if (solo)
+        {
+            location previous = utils.getLocationScriptVar(actor, SCRIPTVAR_SOLO_SAMPLE);
+            direction = utils.getLocationScriptVar(actor, SCRIPTVAR_SOLO_DIRECTION);
+            if (sameSpace(at, previous) && groundFormationDistance(at, previous) > 0.5f)
+            {
+                direction = new location(at);
+                float distance = groundFormationDistance(at, previous);
+                direction.x = (at.x - previous.x) / distance;
+                direction.z = (at.z - previous.z) / distance;
+                utils.setScriptVar(actor, SCRIPTVAR_SOLO_DIRECTION, direction);
+            }
+            if (utils.hasScriptVar(actor, SCRIPTVAR_SOLO_INDEX))
+            {
+                anchor = utils.getIntScriptVar(actor, SCRIPTVAR_SOLO_INDEX);
+            }
+        }
+        int nearest = -1;
+        float bestDistance = Float.MAX_VALUE, bestDirection = -2.0f;
+        for (int index = 0; index < route.length; index++)
+        {
+            if (!sameSpace(at, route[index]))
+            {
+                continue;
+            }
+            float distance = groundFormationDistance(at, route[index]);
+            float alignment = -1.0f;
+            location incoming = route[(index + route.length - 1) % route.length];
+            float length = groundFormationDistance(incoming, route[index]);
+            if (direction != null && length > 0.01f)
+            {
+                alignment = (direction.x * (route[index].x - incoming.x)
+                        + direction.z * (route[index].z - incoming.z)) / length;
+            }
+            boolean tied = solo && Math.abs(distance - bestDistance) <= 0.25f;
+            boolean forwardTie = anchor >= 0 && nearest >= 0 && Math.abs(alignment - bestDirection) < 0.01f
+                    && (index - anchor + route.length) % route.length < (nearest - anchor + route.length) % route.length;
+            if ((!tied && distance < bestDistance) || (tied && (alignment > bestDirection + 0.01f || forwardTie)))
+            {
+                nearest = index;
+                bestDistance = distance;
+                bestDirection = alignment;
+            }
+        }
+        if (solo && nearest >= 0)
+        {
+            if (direction == null && anchor < 0)
+            {
+                for (int index = 0; index < route.length; index++)
+                {
+                    if (index != nearest && sameSpace(at, route[index])
+                            && Math.abs(groundFormationDistance(at, route[index]) - bestDistance) <= 0.25f)
+                    {
+                        // After lost script state, a duplicate coordinate alone
+                        // cannot identify the leg. Wait for physical direction;
+                        // never guess outbound and bounce back to the far end.
+                        utils.setScriptVar(actor, SCRIPTVAR_SOLO_SAMPLE, new location(at));
+                        return -1;
+                    }
+                }
+            }
+            utils.setScriptVar(actor, SCRIPTVAR_SOLO_SAMPLE, new location(at));
+            utils.setScriptVar(actor, SCRIPTVAR_SOLO_INDEX, nearest);
+        }
+        return nearest;
+    }
+
     public boolean patrolRetryEligible(obj_id actor, int epoch, int generation) throws InterruptedException
     {
         obj_id coordinator = getObjIdObjVar(actor, OBJVAR_COORDINATOR);
@@ -761,16 +869,7 @@ public class squad_member extends script.base_script
             return;
         }
         location at = getLocation(actor);
-        int nearest = -1;
-        float distance = Float.MAX_VALUE;
-        for (int index = 0; index < route.length; index++)
-        {
-            if (sameSpace(at, route[index]) && groundFormationDistance(at, route[index]) < distance)
-            {
-                nearest = index;
-                distance = groundFormationDistance(at, route[index]);
-            }
-        }
+        int nearest = nearestPatrolPoint(actor, route);
         if (nearest < 0)
         {
             return;
@@ -1223,23 +1322,8 @@ public class squad_member extends script.base_script
                 + " x=" + squad_monitor.tenth(at.x) + " y=" + squad_monitor.tenth(at.y)
                 + " z=" + squad_monitor.tenth(at.z) + " groundY=" + squad_monitor.tenth(getHeightAtLocation(at.x, at.z));
         location[] route = utils.getLocationArrayScriptVar(coordinator, squad_coordinator.SCRIPTVAR_ROUTE);
-        int nearest = -1;
-        float distance = Float.MAX_VALUE;
-        if (route != null)
-        {
-            for (int index = 0; index < route.length; index++)
-            {
-                if (sameSpace(at, route[index]))
-                {
-                    float gap = groundFormationDistance(at, route[index]);
-                    if (gap < distance)
-                    {
-                        nearest = index;
-                        distance = gap;
-                    }
-                }
-            }
-        }
+        int nearest = nearestPatrolPoint(actor, route);
+        float distance = nearest < 0 ? Float.MAX_VALUE : groundFormationDistance(at, route[nearest]);
         if (nearest >= 0)
         {
             int next = (nearest + 1) % route.length;
@@ -1387,6 +1471,7 @@ public class squad_member extends script.base_script
     public int OnUnloadedFromMemory(obj_id self) throws InterruptedException
     {
         clearPatrolRetry(self);
+        clearSoloPatrolHint(self);
         notifyCoordinator(self, "unloaded");
         utils.removeScriptVar(self, SCRIPTVAR_ACK);
         stopFormationChecks(self);
