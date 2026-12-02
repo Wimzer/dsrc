@@ -410,6 +410,10 @@ public class squad_coordinator extends script.base_script
         if ("formationResumed".equals(event))
         {
             clearFormationHold(self);
+            if (utils.hasScriptVar(actor, squad_member.SCRIPTVAR_PATROL_RETRY_PENDING))
+            {
+                restoreAfterFormationHold(self);
+            }
             return SCRIPT_CONTINUE;
         }
         if ("formationResumeDeferred".equals(event))
@@ -423,6 +427,7 @@ public class squad_coordinator extends script.base_script
         {
             fail(self, "formationHoldFailed");
             clearFormationHold(self);
+            restoreAfterFormationHold(self);
             return SCRIPT_CONTINUE;
         }
 
@@ -524,7 +529,24 @@ public class squad_coordinator extends script.base_script
         {
             if (formationHoldActive(self) && role == squad_state.ROLE_LEADER)
             {
-                return SCRIPT_CONTINUE;
+                if (hasSuspendedMovement(actor))
+                {
+                    tryFormationResume(self);
+                    return SCRIPT_CONTINUE;
+                }
+                if (utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING)
+                        && !utils.hasScriptVar(actor, squad_member.SCRIPTVAR_PATROL_RETRY_PENDING))
+                {
+                    // Native resume clears the saved pointer before applying its
+                    // pending movement. Its tokened acknowledgement settles this
+                    // hold; an explicit path failure below must still override it.
+                    return SCRIPT_CONTINUE;
+                }
+                // The script token cannot keep a vanished native patrol held.
+                // This also repairs an orphaned token after an unacknowledged resume.
+                squad_monitor.event(self, "formationHoldLostPatrol", "actor=" + actor
+                        + " token=" + utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN));
+                clearFormationHold(self);
             }
             if (squad_state.mayRestoreMovement(getIntObjVar(self, OBJVAR_STATE), mask(self, OBJVAR_COMBAT_MASK),
                     mask(self, OBJVAR_RECOVERY_MASK), getBooleanObjVar(self, OBJVAR_CASUALTY)))
@@ -932,7 +954,6 @@ public class squad_coordinator extends script.base_script
     {
         if (epoch <= 0 || generation <= 0 || epoch != getIntObjVar(self, OBJVAR_EPOCH)
                 || generation != getIntObjVar(self, OBJVAR_GENERATION) || params.getInt("role") != role
-                || params.getInt("sectionRevision") != utils.getIntScriptVar(self, SCRIPTVAR_SECTION_REVISION)
                 || !memberMatchesRole(self, actor, role))
         {
             return false;
@@ -942,11 +963,14 @@ public class squad_coordinator extends script.base_script
             int sequence = params.getInt("sequence");
             int episode = params.getInt("episode");
             return (role == squad_state.ROLE_ESCORT_1 || role == squad_state.ROLE_ESCORT_2)
+                    && params.getInt("sectionRevision") == utils.getIntScriptVar(self, SCRIPTVAR_SECTION_REVISION)
                     && sequence > 0
                     && sequence == utils.getIntScriptVar(actor, squad_member.SCRIPTVAR_FORMATION_ACTIVE_SEQUENCE)
                     && episode == utils.getIntScriptVar(actor, squad_member.SCRIPTVAR_FORMATION_EPISODE)
                     && (!"formationTooFar".equals(event) || episode > 0);
         }
+        // Leader acknowledgements settle the hold token, not an escort layout
+        // sample. A newer section revision must not discard a completed resume.
         return role == squad_state.ROLE_LEADER && formationHoldActive(self)
                 && params.getInt("formationHoldToken") == utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN)
                 && actor == utils.getObjIdScriptVar(self, SCRIPTVAR_FORMATION_HOLD_LEADER);
@@ -994,7 +1018,7 @@ public class squad_coordinator extends script.base_script
                 || utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING)
                 || getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING
                 || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != squad_state.ALL_MEMBERS
-                || !allMembersCalm(self) || !allEscortsInFormation(self))
+                || !allMembersCalm(self))
         {
             return;
         }
@@ -1004,9 +1028,30 @@ public class squad_coordinator extends script.base_script
             clearFormationHold(self);
             return;
         }
+        if (!hasSuspendedMovement(leader))
+        {
+            squad_monitor.event(self, "formationHoldLostPatrol", "actor=" + leader
+                    + " token=" + utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN));
+            clearFormationHold(self);
+            restoreAfterFormationHold(self);
+            return;
+        }
+        if (!allEscortsInFormation(self))
+        {
+            return;
+        }
         utils.setScriptVar(self, SCRIPTVAR_FORMATION_RESUMING, 1);
         squad_monitor.event(self, "formationResume", "");
         sendCommand(self, leader, squad_state.ROLE_LEADER, "formationResume");
+    }
+
+    public void restoreAfterFormationHold(obj_id self) throws InterruptedException
+    {
+        if (squad_state.mayRestoreMovement(getIntObjVar(self, OBJVAR_STATE), mask(self, OBJVAR_COMBAT_MASK),
+                mask(self, OBJVAR_RECOVERY_MASK), getBooleanObjVar(self, OBJVAR_CASUALTY)) && allMembersCalm(self))
+        {
+            sendMovementForRole(self, squad_state.ROLE_LEADER, true);
+        }
     }
 
     public boolean allEscortsInFormation(obj_id self) throws InterruptedException

@@ -504,11 +504,21 @@ public class squad_member extends script.base_script
     {
         int token = params.getInt("formationHoldToken");
         if (getIntObjVar(actor, OBJVAR_ROLE) != squad_state.ROLE_LEADER
-                || params.getInt("sectionRevision") != utils.getIntScriptVar(getObjIdObjVar(actor, OBJVAR_COORDINATOR), squad_coordinator.SCRIPTVAR_SECTION_REVISION)
                 || !formationHoldMatches(actor, epoch, generation, token)
-                || ai_lib.isInCombat(actor) || aiIsTethered(actor) || !hasSuspendedMovement(actor)
+                || ai_lib.isInCombat(actor) || aiIsTethered(actor)
                 || !squad_coordinator.currentFormationOrder(getObjIdObjVar(actor, OBJVAR_COORDINATOR), actor, token, epoch, generation))
         {
+            return;
+        }
+        if (params.getInt("sectionRevision") != utils.getIntScriptVar(getObjIdObjVar(actor, OBJVAR_COORDINATOR), squad_coordinator.SCRIPTVAR_SECTION_REVISION))
+        {
+            notifyFormationCoordinator(actor, "formationResumeDeferred", 0, 0, token);
+            return;
+        }
+        if (!hasSuspendedMovement(actor))
+        {
+            clearFormationHold(actor);
+            notifyFormationCoordinator(actor, "formationHoldFailed", 0, 0, token);
             return;
         }
         if (!escortsWithinFormation(getObjIdObjVar(actor, OBJVAR_COORDINATOR), actor))
@@ -520,6 +530,11 @@ public class squad_member extends script.base_script
         {
             clearFormationHold(actor);
             notifyFormationCoordinator(actor, "formationResumed", 0, 0, token);
+        }
+        else
+        {
+            clearFormationHold(actor);
+            notifyFormationCoordinator(actor, "formationHoldFailed", 0, 0, token);
         }
     }
 
@@ -640,8 +655,15 @@ public class squad_member extends script.base_script
 
     public boolean patrolRetryEligible(obj_id actor, int epoch, int generation) throws InterruptedException
     {
+        obj_id coordinator = getObjIdObjVar(actor, OBJVAR_COORDINATOR);
+        return currentPatrolOwner(actor, epoch, generation) && !hasSuspendedMovement(actor)
+                && utils.getIntScriptVar(coordinator, squad_coordinator.SCRIPTVAR_FORMATION_HOLD_TOKEN) <= 0;
+    }
+
+    public boolean currentPatrolOwner(obj_id actor, int epoch, int generation) throws InterruptedException
+    {
         if (!managed(actor) || isDead(actor) || ai_lib.isIncapacitated(actor)
-                || ai_lib.isInCombat(actor) || aiIsTethered(actor) || hasSuspendedMovement(actor)
+                || ai_lib.isInCombat(actor) || aiIsTethered(actor)
                 || getIntObjVar(actor, OBJVAR_ROLE) != squad_state.ROLE_LEADER
                 || epoch != getIntObjVar(actor, OBJVAR_PATROL_EPOCH)
                 || generation != getIntObjVar(actor, OBJVAR_PATROL_GENERATION))
@@ -655,8 +677,7 @@ public class squad_member extends script.base_script
                 || getIntObjVar(coordinator, squad_coordinator.OBJVAR_STATE) != squad_state.PATROLLING
                 || getBooleanObjVar(coordinator, squad_coordinator.OBJVAR_CASUALTY)
                 || getIntObjVar(coordinator, squad_coordinator.OBJVAR_COMBAT_MASK) != 0
-                || getIntObjVar(coordinator, squad_coordinator.OBJVAR_RECOVERY_MASK) != 0
-                || utils.getIntScriptVar(coordinator, squad_coordinator.SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0)
+                || getIntObjVar(coordinator, squad_coordinator.OBJVAR_RECOVERY_MASK) != 0)
         {
             return false;
         }
@@ -1187,7 +1208,7 @@ public class squad_member extends script.base_script
             removeObjVar(self, OBJVAR_PERMISSION);
             commandFailure(self, kind + "PathNotFound");
         }
-        else if (patrolRetryEligible(self, getIntObjVar(self, OBJVAR_EPOCH), getIntObjVar(self, OBJVAR_GENERATION))
+        else if (currentPatrolOwner(self, getIntObjVar(self, OBJVAR_EPOCH), getIntObjVar(self, OBJVAR_GENERATION))
                 && !utils.hasScriptVar(self, SCRIPTVAR_PATROL_RETRY_PENDING))
         {
             // Native failure is reported before endBehavior; defer through the normal
