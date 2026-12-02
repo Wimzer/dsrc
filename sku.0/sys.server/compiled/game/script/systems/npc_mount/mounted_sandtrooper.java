@@ -344,6 +344,14 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             retireInitialSetup(self);
             return SCRIPT_CONTINUE;
         }
+        // Do this only before the first mount transfer. The driver transform
+        // subsequently drives the mount; never correct an active patrol here.
+        if (!groundPreparedPair(self, mount))
+        {
+            failSetup(self, "setupGround", SETUP_ABORT);
+            retireInitialSetup(self);
+            return SCRIPT_CONTINUE;
+        }
         boolean mounted;
         utils.setScriptVar(self, SCRIPTVAR_MOUNT_TRANSFER, mount);
         try
@@ -379,6 +387,44 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         dictionary validation = setup_sequence.begin(self, mount, controlDevice, setup_sequence.VALIDATE);
         messageTo(self, "validateMountedPair", validation, SETUP_RETRY_DELAY, false);
         return SCRIPT_CONTINUE;
+    }
+
+    public boolean groundPreparedPair(obj_id rider, obj_id mount) throws InterruptedException
+    {
+        if (isIdValid(getMountId(rider)) || isIdValid(getRiderId(mount)))
+        {
+            return false;
+        }
+        if (ai_lib.isInCombat(rider) || ai_lib.isInCombat(mount)
+                || aiIsTethered(rider) || aiIsTethered(mount))
+        {
+            // Preserve setup during initial combat, but never relocate fighters.
+            return true;
+        }
+        return groundBeforeMount(rider) && groundBeforeMount(mount);
+    }
+
+    public boolean groundBeforeMount(obj_id actor) throws InterruptedException
+    {
+        location at = getLocation(actor);
+        if (at == null)
+        {
+            return false;
+        }
+        // Terrain height is not a building floor. Preserve indoor setup.
+        if (isIdValid(at.cell))
+        {
+            return true;
+        }
+        float ground = getHeightAtLocation(at.x, at.z);
+        if (Math.abs(at.y - ground) <= 0.05f)
+        {
+            return true;
+        }
+        location grounded = new location(at);
+        grounded.y = ground;
+        // Same world position and cell; only the initial vertical offset changes.
+        return setLocation(actor, grounded);
     }
 
     public int validateMountedPair(obj_id self, dictionary token) throws InterruptedException

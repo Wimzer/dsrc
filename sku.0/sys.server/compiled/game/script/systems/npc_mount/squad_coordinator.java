@@ -59,6 +59,10 @@ public class squad_coordinator extends script.base_script
     public static final String SCRIPTVAR_PATROL_START = PREFIX + "patrolStart";
     public static final int MAX_DEPART_ATTEMPTS = 3;
     public static final int DEPART_STALL_SECONDS = 15;
+    public static final String SCRIPTVAR_LEADER_PROGRESS = PREFIX + "leaderProgress";
+    public static final String SCRIPTVAR_LEADER_PROGRESS_STAMP = PREFIX + "leaderProgressStamp";
+    public static final String SCRIPTVAR_LEADER_STILL_TICKS = PREFIX + "leaderStillTicks";
+    public static final int LEADER_STALL_HEARTBEATS = 3;
 
     public squad_coordinator()
     {
@@ -301,6 +305,7 @@ public class squad_coordinator extends script.base_script
             return SCRIPT_CONTINUE;
         }
         checkDeparture(self);
+        checkCalmLeaderProgress(self);
         int state = getIntObjVar(self, OBJVAR_STATE);
         if (squad_monitor.COORDINATE_CHAT && hasObjVar(self, OBJVAR_MEMBERS))
         {
@@ -347,6 +352,57 @@ public class squad_coordinator extends script.base_script
         }
         messageTo(self, squad_monitor.HEARTBEAT, params, squad_monitor.HEARTBEAT_SECONDS, false);
         return SCRIPT_CONTINUE;
+    }
+
+    public void checkCalmLeaderProgress(obj_id self) throws InterruptedException
+    {
+        int state = getIntObjVar(self, OBJVAR_STATE);
+        obj_id leader = members(self)[squad_state.ROLE_LEADER];
+        int movement = living(leader) ? aiGetMovementState(leader) : MOVEMENT_IDLE;
+        if ((state != squad_state.DEPARTING && state != squad_state.PATROLLING)
+                || !validMountedLeader(leader) || !allMembersCalm(self)
+                || formationHoldActive(self) || hasSuspendedMovement(leader)
+                || (movement != MOVEMENT_MOVE && movement != MOVEMENT_PATROL))
+        {
+            utils.removeScriptVar(self, SCRIPTVAR_LEADER_PROGRESS);
+            utils.removeScriptVar(self, SCRIPTVAR_LEADER_STILL_TICKS);
+            return;
+        }
+        location at = getLocation(leader);
+        if (at == null || isIdValid(at.cell))
+        {
+            utils.removeScriptVar(self, SCRIPTVAR_LEADER_PROGRESS);
+            utils.removeScriptVar(self, SCRIPTVAR_LEADER_STILL_TICKS);
+            return;
+        }
+        String stamp = leader + ":" + getIntObjVar(self, OBJVAR_EPOCH) + ":" + getIntObjVar(self, OBJVAR_GENERATION);
+        location previous = utils.getLocationScriptVar(self, SCRIPTVAR_LEADER_PROGRESS);
+        if (previous == null || !stamp.equals(utils.getStringScriptVar(self, SCRIPTVAR_LEADER_PROGRESS_STAMP))
+                || !at.area.equals(previous.area)
+                || (at.x - previous.x) * (at.x - previous.x) + (at.z - previous.z) * (at.z - previous.z) > 0.25f)
+        {
+            utils.setScriptVar(self, SCRIPTVAR_LEADER_PROGRESS, new location(at));
+            utils.setScriptVar(self, SCRIPTVAR_LEADER_PROGRESS_STAMP, stamp);
+            utils.setScriptVar(self, SCRIPTVAR_LEADER_STILL_TICKS, 0);
+            return;
+        }
+        int ticks = utils.getIntScriptVar(self, SCRIPTVAR_LEADER_STILL_TICKS);
+        if (ticks >= LEADER_STALL_HEARTBEATS)
+        {
+            return;
+        }
+        utils.setScriptVar(self, SCRIPTVAR_LEADER_STILL_TICKS, ++ticks);
+        if (ticks == LEADER_STALL_HEARTBEATS)
+        {
+            // Diagnostic only. Native canMove() has no script binding: posture
+            // and forceNoMovement are evidence, not an emulation of its table.
+            squad_monitor.event(self, "leaderNoProgress", "actor=" + leader + " state=" + squad_monitor.stateName(state)
+                    + " heartbeats=" + ticks + " movement=" + movement + " x=" + squad_monitor.tenth(at.x)
+                    + " y=" + squad_monitor.tenth(at.y) + " z=" + squad_monitor.tenth(at.z)
+                    + " groundY=" + squad_monitor.tenth(getHeightAtLocation(at.x, at.z))
+                    + " posture=" + getPosture(leader) + " canMove=unavailable"
+                    + " forceNoMovement=" + (hasObjVar(leader, "forceNoMovement") ? 1 : 0));
+        }
     }
 
     public int squadEvent(obj_id self, dictionary params) throws InterruptedException
