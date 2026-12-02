@@ -589,7 +589,7 @@ public class squad_member extends script.base_script
 
     public void restorePatrol(obj_id actor, location[] route, int epoch, int generation) throws InterruptedException
     {
-        if (route == null || route.length < 3 || ai_lib.isInCombat(actor) || aiIsTethered(actor))
+        if (route == null || route.length < 3 || route.length > 128 || ai_lib.isInCombat(actor) || aiIsTethered(actor))
         {
             return;
         }

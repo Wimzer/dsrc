@@ -42,6 +42,8 @@ public class squad_coordinator extends script.base_script
     public static final String SCRIPTVAR_SECTIONS = PREFIX + "sections";
     public static final String SCRIPTVAR_SECTION_FILE = PREFIX + "sectionFile";
     public static final String SCRIPTVAR_SECTION_REVISION = PREFIX + "sectionRevision";
+    // Set when the route has no single-file sections: the squad always walks in the triangle.
+    public static final String SCRIPTVAR_SECTIONS_NONE = PREFIX + "sectionsNone";
     public static final String SCRIPTVAR_FORMATION_HOLD_COUNTER = PREFIX + "formationHoldCounter";
     public static final String SCRIPTVAR_FORMATION_HOLD_TOKEN = PREFIX + "formationHoldToken";
     public static final String SCRIPTVAR_FORMATION_HOLD_EPOCH = PREFIX + "formationHoldEpoch";
@@ -167,7 +169,16 @@ public class squad_coordinator extends script.base_script
         setObjVar(self, OBJVAR_ASSEMBLY_RADIUS, dataTableGetFloat(TABLE, selected, "assemblyRadius"));
         setObjVar(self, OBJVAR_REAR_DISTANCE, dataTableGetFloat(TABLE, selected, "rearDistance"));
         setObjVar(self, OBJVAR_LATERAL_DISTANCE, dataTableGetFloat(TABLE, selected, "lateralDistance"));
-        utils.setScriptVar(self, SCRIPTVAR_SECTIONS, sections);
+        if (sections.length == 0)
+        {
+            utils.removeScriptVar(self, SCRIPTVAR_SECTIONS);
+            utils.setScriptVar(self, SCRIPTVAR_SECTIONS_NONE, 1);
+        }
+        else
+        {
+            utils.removeScriptVar(self, SCRIPTVAR_SECTIONS_NONE);
+            utils.setScriptVar(self, SCRIPTVAR_SECTIONS, sections);
+        }
         // Keep only identity/origin durable. A full location array can exceed the
         // native 1000-byte objvar value limit; initialize rebuilds this cache from
         // the current route table, as loadProfile has always done.
@@ -185,7 +196,7 @@ public class squad_coordinator extends script.base_script
     public location[] patrolRoute(obj_id self) throws InterruptedException
     {
         location[] route = utils.getLocationArrayScriptVar(self, SCRIPTVAR_ROUTE);
-        return route != null && route.length >= 3 && route.length <= 64 ? route : null;
+        return route != null && route.length >= 3 && route.length <= 128 ? route : null;
     }
 
     public boolean validProfileRow(obj_id self, int row) throws InterruptedException
@@ -228,7 +239,7 @@ public class squad_coordinator extends script.base_script
                 count++;
             }
         }
-        if (count < 3 || count > 64)
+        if (count < 3 || count > 128)
         {
             return null;
         }
@@ -1034,7 +1045,11 @@ public class squad_coordinator extends script.base_script
                 count++;
             }
         }
-        if (count < 1 || count > 64)
+        if (count == 0)
+        {
+            return new float[0]; // no single-file sections: always the triangle (user, 2026-12-01)
+        }
+        if (count > 64)
         {
             return null;
         }
@@ -1075,6 +1090,10 @@ public class squad_coordinator extends script.base_script
         if (!squad_member.sameSpace(origin, position))
         {
             return true; // Unknown/foreign-cell tail is not evidence it is clear.
+        }
+        if (utils.getIntScriptVar(self, SCRIPTVAR_SECTIONS_NONE) != 0)
+        {
+            return false;
         }
         float[] sections = utils.getFloatArrayScriptVar(self, SCRIPTVAR_SECTIONS);
         if (sections == null || sections.length == 0 || sections.length % 6 != 0)
@@ -1301,6 +1320,7 @@ public class squad_coordinator extends script.base_script
         clearFormationHold(self);
         utils.removeScriptVar(self, SCRIPTVAR_ROUTE);
         utils.removeScriptVar(self, SCRIPTVAR_SECTIONS);
+        utils.removeScriptVar(self, SCRIPTVAR_SECTIONS_NONE);
         utils.removeScriptVar(self, SCRIPTVAR_SECTION_FILE);
         utils.removeScriptVar(self, SCRIPTVAR_SECTION_REVISION);
         utils.removeScriptVar(self, SCRIPTVAR_ACTIVE);

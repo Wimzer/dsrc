@@ -466,7 +466,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             }
         }
         location home = aiGetHomeLocation(self);
-        if (count < 3 || count > 64 || home == null || isIdValid(home.cell))
+        if (count < 3 || count > 128 || home == null || isIdValid(home.cell))
         {
             setObjVar(self, OBJVAR_PATROL_FAILURE, "invalidRoute");
             stop(self);
