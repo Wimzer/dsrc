@@ -248,13 +248,15 @@ public class squad_member extends script.base_script
         float radius = dataTableGetFloat(TABLE, row, "assemblyRadius");
         float rear = dataTableGetFloat(TABLE, row, "rearDistance");
         float lateral = dataTableGetFloat(TABLE, row, "lateralDistance");
+        boolean solo = squad_binding.noEscorts(escort1, escort2);
         return nonempty(name) && nonempty(coordinator) && nonempty(leader) && nonempty(escort1)
                 && nonempty(escort2) && nonempty(route) && leader.equals(coordinator)
-                && !leader.equals(escort1) && !leader.equals(escort2) && !escort1.equals(escort2)
                 && isIdValid(parseSpawner(coordinator)) && isIdValid(parseSpawner(leader))
-                && isIdValid(parseSpawner(escort1)) && isIdValid(parseSpawner(escort2))
-                && radius > 0.0f && radius <= 64.0f && rear > 0.0f && rear <= 64.0f
-                && lateral >= 0.0f && lateral <= 64.0f;
+                && (solo || (!leader.equals(escort1) && !leader.equals(escort2) && !escort1.equals(escort2)
+                && isIdValid(parseSpawner(escort1)) && isIdValid(parseSpawner(escort2))))
+                && radius > 0.0f && radius <= 64.0f
+                && (solo ? rear == 0.0f && lateral == 0.0f
+                : rear > 0.0f && rear <= 64.0f && lateral >= 0.0f && lateral <= 64.0f);
     }
 
     public boolean nonempty(String value)
@@ -583,7 +585,7 @@ public class squad_member extends script.base_script
         }
         boolean same = moveCommandMatches(actor, kind, epoch, generation, target);
         setObjVar(actor, OBJVAR_PERMISSION, generation);
-        setMovementWalk(actor);
+        setPatrolPace(actor);
         if (same)
         {
             if (getDistance(actor, target) <= 1.5f)
@@ -653,7 +655,7 @@ public class squad_member extends script.base_script
             return;
         }
         setObjVar(actor, OBJVAR_PERMISSION, generation);
-        setMovementWalk(actor);
+        setPatrolPace(actor);
         if (aiGetMovementState(actor) == MOVEMENT_PATROL
                 && !utils.hasScriptVar(actor, SCRIPTVAR_PATROL_RETRY_PENDING))
         {
@@ -687,6 +689,20 @@ public class squad_member extends script.base_script
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_INDEX);
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_ORIGIN);
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_EXHAUSTED);
+    }
+
+    public void setPatrolPace(obj_id actor) throws InterruptedException
+    {
+        if (getIntObjVar(actor, OBJVAR_ROLE) == squad_state.ROLE_LEADER
+                && squad_binding.soloProfile(getObjIdObjVar(actor, OBJVAR_COORDINATOR))
+                && isIdValid(getMountId(actor)) && !hasObjVar(actor, mounted_sandtrooper.OBJVAR_RETIRED))
+        {
+            setMovementRun(actor);
+        }
+        else
+        {
+            setMovementWalk(actor);
+        }
     }
 
     public boolean patrolRetryEligible(obj_id actor, int epoch, int generation) throws InterruptedException
@@ -769,6 +785,7 @@ public class squad_member extends script.base_script
                 "actor=" + actor + " attempt=" + (count + 1) + " nearestAuthored=" + (nearest + 1)
                 + " startAuthored=" + (next + 1) + " epoch=" + epoch + " generation=" + generation);
         stop(actor);
+        setPatrolPace(actor);
         ai_lib.setPatrolPath(actor, route, next);
     }
 
@@ -1093,6 +1110,10 @@ public class squad_member extends script.base_script
         if (current == null || current.length != squad_state.ROLE_COUNT || current[squad_state.ROLE_LEADER] != leader)
         {
             return false;
+        }
+        if (squad_binding.soloProfile(coordinator))
+        {
+            return true;
         }
         for (int role = squad_state.ROLE_ESCORT_1; role <= squad_state.ROLE_ESCORT_2; role++)
         {

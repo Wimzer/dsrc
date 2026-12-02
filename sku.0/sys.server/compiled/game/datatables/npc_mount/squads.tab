@@ -4,3 +4,4 @@ mos_eisley_outskirts	1095642	1095642	1095644	1095645	mos_eisley_perimeter	11	8.5
 mos_eisley_watch_test	bound	bound	bound	bound	mos_eisley_perimeter	11	8.5	1.5
 mos_eisley_east	1095646	1095646	1095648	1095649	mos_eisley_east	11	8.5	1.5
 mos_eisley_north	1095650	1095650	1095652	1095653	mos_eisley_north	11	8.5	1.5
+mos_eisley_speeder_scout	1095654	1095654	none	none	mos_eisley_bestine_scout	11	0	0

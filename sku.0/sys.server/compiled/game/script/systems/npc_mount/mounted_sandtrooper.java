@@ -293,6 +293,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             }
             setObjVar(mount, OBJVAR_MOUNTABLE_PREPARED, true);
         }
+        initializeVehicleMount(mount);
 
         // Do not convert a visible creature and transfer its rider in the same
         // callback. This is a publication opportunity, not a client ACK.
@@ -454,6 +455,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public void configureMountedMovement(obj_id rider, obj_id mount) throws InterruptedException
     {
+        initializeVehicleMount(mount);
         // Native mount movement follows the driving rider. Do not run a second
         // autonomous mover on the dewback or freeze the rider on duplicate setup.
         if (!hasSuspendedMovement(mount))
@@ -462,6 +464,16 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             suspendMovement(mount);
         }
         configureMountedPatrol(rider);
+    }
+
+    public void initializeVehicleMount(obj_id mount) throws InterruptedException
+    {
+        // The encounter table owns the model; use the stock vehicle category,
+        // not a second list of vehicle templates in the generic mount adapter.
+        if (isIdValid(mount) && exists(mount) && vehicle.isVehicle(mount))
+        {
+            vehicle.initializeVehicle(mount);
+        }
     }
 
     public boolean canDriveMountedPair(obj_id self) throws InterruptedException

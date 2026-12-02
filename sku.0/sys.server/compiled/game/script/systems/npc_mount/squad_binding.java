@@ -9,11 +9,24 @@ import script.*;
 public class squad_binding extends script.base_script
 {
     public static final String BOUND = "bound";
+    public static final String NONE = "none";
     public static final String PREFIX = "npcMount.binding.";
     public static final String OBJVAR_PROFILE = PREFIX + "profile";
 
     public squad_binding()
     {
+    }
+
+    public static boolean noEscorts(String escort1, String escort2)
+    {
+        return NONE.equals(escort1) && NONE.equals(escort2);
+    }
+
+    public static boolean soloProfile(obj_id coordinator) throws InterruptedException
+    {
+        return isIdValid(coordinator) && exists(coordinator)
+                && noEscorts(getStringObjVar(coordinator, squad_coordinator.OBJVAR_ESCORT_1_SPAWNER),
+                getStringObjVar(coordinator, squad_coordinator.OBJVAR_ESCORT_2_SPAWNER));
     }
 
     public static String spawner(obj_id subject, String table, int row, String column) throws InterruptedException

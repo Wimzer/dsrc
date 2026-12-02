@@ -58,8 +58,15 @@ public final class squad_state
     public static boolean canDepart(int state, int occupiedMask, int readyMask, int assembledMask,
             boolean mountedLeader, boolean continuingOnFoot)
     {
-        return state == ASSEMBLING && complete(occupiedMask) && complete(readyMask)
-                && complete(assembledMask) && (mountedLeader || continuingOnFoot);
+        return canDepart(state, occupiedMask, readyMask, assembledMask, mountedLeader, continuingOnFoot, ALL_MEMBERS);
+    }
+
+    public static boolean canDepart(int state, int occupiedMask, int readyMask, int assembledMask,
+            boolean mountedLeader, boolean continuingOnFoot, int requiredMask)
+    {
+        return state == ASSEMBLING && (occupiedMask & requiredMask) == requiredMask
+                && (readyMask & requiredMask) == requiredMask && (assembledMask & requiredMask) == requiredMask
+                && (mountedLeader || continuingOnFoot);
     }
 
     public static boolean recoveryComplete(int combatMask, int recoveryMask)

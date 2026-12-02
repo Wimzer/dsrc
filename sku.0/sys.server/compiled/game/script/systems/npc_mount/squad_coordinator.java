@@ -227,13 +227,15 @@ public class squad_coordinator extends script.base_script
         float radius = dataTableGetFloat(TABLE, row, "assemblyRadius");
         float rear = dataTableGetFloat(TABLE, row, "rearDistance");
         float lateral = dataTableGetFloat(TABLE, row, "lateralDistance");
+        boolean solo = squad_binding.noEscorts(escort1, escort2);
         return nonempty(name) && nonempty(coordinator) && nonempty(leader) && nonempty(escort1)
                 && nonempty(escort2) && nonempty(route) && coordinator.equals(leader)
-                && !leader.equals(escort1) && !leader.equals(escort2) && !escort1.equals(escort2)
                 && isIdValid(squad_member.parseSpawner(coordinator)) && isIdValid(squad_member.parseSpawner(leader))
-                && isIdValid(squad_member.parseSpawner(escort1)) && isIdValid(squad_member.parseSpawner(escort2))
-                && radius > 0.0f && radius <= 64.0f && rear > 0.0f && rear <= 64.0f
-                && lateral >= 0.0f && lateral <= 64.0f;
+                && (solo || (!leader.equals(escort1) && !leader.equals(escort2) && !escort1.equals(escort2)
+                && isIdValid(squad_member.parseSpawner(escort1)) && isIdValid(squad_member.parseSpawner(escort2))))
+                && radius > 0.0f && radius <= 64.0f
+                && (solo ? rear == 0.0f && lateral == 0.0f
+                : rear > 0.0f && rear <= 64.0f && lateral >= 0.0f && lateral <= 64.0f);
     }
 
     public boolean nonempty(String value)
@@ -316,7 +318,7 @@ public class squad_coordinator extends script.base_script
                 if (at != null && !isIdValid(at.cell))
                 {
                     String status = formationHoldActive(self) ? "holding" : squad_monitor.stateName(state);
-                    chat.chat(leader, "patrol " + getStringObjVar(self, OBJVAR_PROFILE)
+                    chat.chat(leader, (squad_binding.soloProfile(self) ? "scout " : "patrol ") + getStringObjVar(self, OBJVAR_PROFILE)
                             + " at /way " + at.area + " " + Math.round(at.x) + " " + Math.round(at.z)
                             + " (" + status + ")");
                 }
@@ -343,7 +345,7 @@ public class squad_coordinator extends script.base_script
             }
             for (int role = squad_state.ROLE_ESCORT_1; role <= squad_state.ROLE_ESCORT_2; role++)
             {
-                if (living(current[role]))
+                if (!squad_binding.soloProfile(self) && living(current[role]))
                 {
                     detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, current[role], role));
                 }
@@ -777,6 +779,18 @@ public class squad_coordinator extends script.base_script
             generation = 1;
         }
         setObjVar(self, OBJVAR_GENERATION, generation);
+        if (squad_binding.soloProfile(self))
+        {
+            // No survivors to rally: the stock POI egg supplies the next rider.
+            // A new solo generation assembles without escort returns or chatter.
+            setState(self, squad_state.ASSEMBLING);
+            removeObjVar(self, OBJVAR_INTERRUPTED_STATE);
+            removeObjVar(self, OBJVAR_CASUALTY);
+            setMask(self, OBJVAR_ASSEMBLED_MASK, currentAssembledMask(self));
+            sendAll(self, "bound");
+            tryDeparture(self);
+            return;
+        }
         setState(self, squad_state.REGROUPING);
         removeObjVar(self, OBJVAR_INTERRUPTED_STATE);
         setMask(self, OBJVAR_ASSEMBLED_MASK, currentAssembledMask(self));
@@ -826,7 +840,7 @@ public class squad_coordinator extends script.base_script
             setMask(self, OBJVAR_READY_MASK, squad_state.remove(mask(self, OBJVAR_READY_MASK), squad_state.ROLE_LEADER));
         }
         if (!squad_state.canDepart(getIntObjVar(self, OBJVAR_STATE), occupied, mask(self, OBJVAR_READY_MASK), assembled,
-                mounted, onFoot) || !allMembersCalm(self))
+                mounted, onFoot, requiredMembers(self)) || !allMembersCalm(self))
         {
             return;
         }
@@ -887,7 +901,7 @@ public class squad_coordinator extends script.base_script
     {
         if (getIntObjVar(self, OBJVAR_STATE) != squad_state.DEPARTING || !allMembersCalm(self)
                 || mask(self, OBJVAR_COMBAT_MASK) != 0 || mask(self, OBJVAR_RECOVERY_MASK) != 0
-                || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != squad_state.ALL_MEMBERS)
+                || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != requiredMembers(self))
         {
             return;
         }
@@ -1000,7 +1014,7 @@ public class squad_coordinator extends script.base_script
         order.put("departAttempt", utils.getIntScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT));
         order.put("patrolStart", utils.getIntScriptVar(self, SCRIPTVAR_PATROL_START));
         order.put("route", route);
-        location offset = formationOffset(self, role);
+        location offset = squad_binding.soloProfile(self) ? new location() : formationOffset(self, role);
         order.put("offsetX", offset.x);
         order.put("offsetZ", offset.z);
         order.put("sectionRevision", utils.getIntScriptVar(self, SCRIPTVAR_SECTION_REVISION));
@@ -1018,6 +1032,14 @@ public class squad_coordinator extends script.base_script
         boolean missingAfterDeparture = false;
         for (int role = 0; role < squad_state.ROLE_COUNT; role++)
         {
+            if (!roleEnabled(self, role))
+            {
+                current[role] = obj_id.NULL_ID;
+                ready = squad_state.remove(ready, role);
+                combat = squad_state.remove(combat, role);
+                recovery = squad_state.remove(recovery, role);
+                continue;
+            }
             if (!memberMatchesRole(self, current[role], role))
             {
                 if (departed(self))
@@ -1115,6 +1137,10 @@ public class squad_coordinator extends script.base_script
         obj_id[] current = members(self);
         for (int role = 0; role < squad_state.ROLE_COUNT; role++)
         {
+            if (!roleEnabled(self, role))
+            {
+                continue;
+            }
             if (!memberMatchesRole(self, current[role], role) || ai_lib.isInCombat(current[role]) || aiIsTethered(current[role]))
             {
                 return false;
@@ -1242,7 +1268,8 @@ public class squad_coordinator extends script.base_script
 
     public static boolean currentFormationOrder(obj_id coordinator, obj_id leader, int token, int epoch, int generation) throws InterruptedException
     {
-        return isIdValid(coordinator) && exists(coordinator) && token > 0 && epoch > 0 && generation > 0
+        return isIdValid(coordinator) && exists(coordinator) && !squad_binding.soloProfile(coordinator)
+                && token > 0 && epoch > 0 && generation > 0
                 && getIntObjVar(coordinator, OBJVAR_STATE) == squad_state.PATROLLING
                 && !getBooleanObjVar(coordinator, OBJVAR_CASUALTY)
                 && getIntObjVar(coordinator, OBJVAR_EPOCH) == epoch && getIntObjVar(coordinator, OBJVAR_GENERATION) == generation
@@ -1265,7 +1292,7 @@ public class squad_coordinator extends script.base_script
 
     public boolean formationHoldActive(obj_id self) throws InterruptedException
     {
-        return utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0
+        return !squad_binding.soloProfile(self) && utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0
                 && utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_EPOCH) == getIntObjVar(self, OBJVAR_EPOCH)
                 && utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_GENERATION) == getIntObjVar(self, OBJVAR_GENERATION)
                 && isIdValid(utils.getObjIdScriptVar(self, SCRIPTVAR_FORMATION_HOLD_LEADER));
@@ -1385,7 +1412,7 @@ public class squad_coordinator extends script.base_script
 
     public void refreshSectionFormation(obj_id self) throws InterruptedException
     {
-        if (getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING
+        if (squad_binding.soloProfile(self) || getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING
                 || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != squad_state.ALL_MEMBERS
                 || !allMembersCalm(self) || utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING))
         {
@@ -1465,7 +1492,17 @@ public class squad_coordinator extends script.base_script
 
     public boolean memberMatchesRole(obj_id self, obj_id actor, int role) throws InterruptedException
     {
-        return living(actor) && mounted_sandtrooper.isFromSpawner(actor, spawnerForRole(self, role));
+        return roleEnabled(self, role) && living(actor) && mounted_sandtrooper.isFromSpawner(actor, spawnerForRole(self, role));
+    }
+
+    public boolean roleEnabled(obj_id self, int role) throws InterruptedException
+    {
+        return squad_state.validRole(role) && (role == squad_state.ROLE_LEADER || !squad_binding.soloProfile(self));
+    }
+
+    public int requiredMembers(obj_id self) throws InterruptedException
+    {
+        return squad_binding.soloProfile(self) ? squad_state.bit(squad_state.ROLE_LEADER) : squad_state.ALL_MEMBERS;
     }
 
     public String spawnerForRole(obj_id self, int role) throws InterruptedException
