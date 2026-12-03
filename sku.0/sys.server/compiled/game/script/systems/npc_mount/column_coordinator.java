@@ -64,7 +64,8 @@ public class column_coordinator extends script.base_script
         {
             return;
         }
-        setHibernationDelay(self, squad_monitor.HIBERNATION_DELAY);
+        // The coordinator is a spawn egg, not a creature: setHibernationDelay(self) throws
+        // "Unable to resolve ... to a CreatureObject" (run 38). Members set their own delay.
         utils.setScriptVar(self, PREFIX + "setupDeadline", getGameTime() + 30);
         setObjVar(self, EPOCH, getIntObjVar(self, EPOCH) + 1);
         int serial = getIntObjVar(self, SERIAL) + 1;
