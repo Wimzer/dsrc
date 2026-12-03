@@ -14,6 +14,9 @@ public class squad_monitor extends script.base_script
     public static final float HEARTBEAT_SECONDS = 5.0f;
     // Temporary nearby spatial-say diagnostic; disable here without changing the timer.
     public static final boolean COORDINATE_CHAT = true;
+    // Temporary planet-wide testing messages every sixth heartbeat (30 s).
+    // Set false to disable broadcasts without changing the existing heartbeat.
+    public static final boolean TEST_BROADCAST = true;
     // Unobserved AI hibernates and stops moving.  Keep squad actors active for this long
     // after they were last observed, as npc/cb_deflarian_courier.java does for its route.
     public static final float HIBERNATION_DELAY = 5.0f * 24.0f * 60.0f * 60.0f;
@@ -242,6 +245,19 @@ public class squad_monitor extends script.base_script
     public static float tenth(float value)
     {
         return Math.round(value * 10.0f) / 10.0f;
+    }
+
+    public static boolean testBroadcastDue(dictionary params)
+    {
+        if (!TEST_BROADCAST)
+        {
+            return false;
+        }
+        // Each coordinator's existing non-persistent chain keeps its own phase;
+        // no shared clock, extra timer, or persistent locator state.
+        int ticks = (params.getInt("testBroadcastTicks") + 1) % 6;
+        params.put("testBroadcastTicks", ticks);
+        return ticks == 0;
     }
 
     public static String where(String key, obj_id actor) throws InterruptedException

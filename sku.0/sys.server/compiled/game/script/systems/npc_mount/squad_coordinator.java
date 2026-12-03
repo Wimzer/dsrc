@@ -316,7 +316,8 @@ public class squad_coordinator extends script.base_script
         checkCalmLeaderProgress(self);
         squad_member.observeSoloPatrol(self);
         int state = getIntObjVar(self, OBJVAR_STATE);
-        if (squad_monitor.COORDINATE_CHAT && hasObjVar(self, OBJVAR_MEMBERS))
+        boolean testBroadcast = squad_monitor.testBroadcastDue(params);
+        if ((squad_monitor.COORDINATE_CHAT || testBroadcast) && hasObjVar(self, OBJVAR_MEMBERS))
         {
             obj_id leader = members(self)[squad_state.ROLE_LEADER];
             if (validMountedLeader(leader))
@@ -325,9 +326,18 @@ public class squad_coordinator extends script.base_script
                 if (at != null && !isIdValid(at.cell))
                 {
                     String status = formationHoldActive(self) ? "holding" : squad_monitor.stateName(state);
-                    chat.chat(leader, (squad_binding.soloProfile(self) ? "scout " : "patrol ") + getStringObjVar(self, OBJVAR_PROFILE)
-                            + " at /way " + at.area + " " + Math.round(at.x) + " " + Math.round(at.z)
-                            + " (" + status + ")");
+                    if (squad_monitor.COORDINATE_CHAT)
+                    {
+                        chat.chat(leader, (squad_binding.soloProfile(self) ? "scout " : "patrol ") + getStringObjVar(self, OBJVAR_PROFILE)
+                                + " at /way " + at.area + " " + Math.round(at.x) + " " + Math.round(at.z)
+                                + " (" + status + ")");
+                    }
+                    if (testBroadcast)
+                    {
+                        String name = squad_binding.soloProfile(self) ? "Imperial Scout" : getStringObjVar(self, OBJVAR_PROFILE);
+                        sendSystemMessagePlanetTestingOnly("[npc_mount] " + name + ": " + status
+                                + " at /way " + at.area + " " + Math.round(at.x) + " " + Math.round(at.z));
+                    }
                 }
             }
         }
