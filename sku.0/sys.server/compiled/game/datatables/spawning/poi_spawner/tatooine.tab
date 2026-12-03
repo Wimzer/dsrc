@@ -367,5 +367,9 @@ s	c	c	c	c	c	f	i	s	f	s	i[1]	i[1]
 1095653	3356	4	-4750	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
 1095654	3120	5	-4880	tatooine	0	180	1	mos_eisley_speeder_scout	0	systems.npc_mount.encounter_setup,systems.npc_mount.squad_member	1	0
 1095655	3122	5	-4880	tatooine	0	180	1	object/mobile/vehicle/speederbike.iff	0	systems.npc_mount.encounter_setup	1	0
+1095656	2595.921	3.4	-4705.813	tatooine	0	180	1	gcw_city_mos_eisley_rebel_sergeant	0	systems.npc_mount.encounter_setup,systems.npc_mount.squad_member	1	0
+1095657	2597.921	3.779	-4705.813	tatooine	0	180	1	cu_pa	0	systems.npc_mount.encounter_setup	1	0
+1095658	2589.921	2.833	-4708.813	tatooine	0	180	1	gcw_city_mos_eisley_rebel_trooper	0	systems.npc_mount.squad_member	1	0
+1095659	2589.921	2.835	-4702.813	tatooine	0	180	1	gcw_city_mos_eisley_rebel_trooper	0	systems.npc_mount.squad_member	1	0
 10890330						30	5	tusken_raider_zealot	5		0
 6717738	-2894.8	7.6	2056.2	tatooine	1261651		1	tatooine_wald_customer		conversation.tatooine_wald_customer	1
