@@ -34,7 +34,9 @@ public class column_coordinator extends script.base_script
     public static final int WAITING = 0, ASSEMBLING = 1, MARCHING = 2, COMBAT = 3;
     public static final int RESPAWN_SECONDS = 900;
     public static final int HOLD_SECONDS = 45;
-    public static final float HOLD_GAP = 12.0f, RECOVER_GAP = 4.0f;
+    // Excess separation beyond each link's nominal centre gap, not unsigned
+    // distance from its trail slot. Run 39's harmless residuals reached 5.8 m.
+    public static final float HOLD_GAP = 12.0f, RECOVER_GAP = 6.0f;
 
     public column_coordinator()
     {
@@ -361,6 +363,7 @@ public class column_coordinator extends script.base_script
         utils.removeScriptVar(self, PREFIX + "pathFailed");
         utils.removeScriptVar(self, PREFIX + "progress");
         utils.setScriptVar(self, PREFIX + "tailGap", 0.0f);
+        utils.removeScriptVar(self, PREFIX + "gapDetails");
         squad_monitor.event(self, respawn ? "columnRespawn" : "columnSpawned",
                 "members=30 riders=6 generation=" + generation);
     }
@@ -664,6 +667,13 @@ public class column_coordinator extends script.base_script
         return state == WAITING ? "waiting" : state == COMBAT ? "combat" : state == ASSEMBLING ? "forming" : "marching";
     }
 
+    public String gapDetails(obj_id self) throws InterruptedException
+    {
+        String detail = utils.getStringScriptVar(self, PREFIX + "gapDetails");
+        return detail != null ? detail : "tailGap=0.0 tailLag=0.0 worstGap=0.0 worstIndex=-1 worstRole=none"
+                + " worstNominalGap=0.0 worstLag=0.0 lagIndex=-1 lagRole=none";
+    }
+
     public void updateColumn(obj_id self) throws InterruptedException
     {
         obj_id[] actors = members(self);
@@ -745,6 +755,9 @@ public class column_coordinator extends script.base_script
             return;
         }
         obj_id guide = actors[guideIndex];
+        String positions = squad_monitor.where("guide", guide) + " guideIndex=" + guideIndex + " "
+                + squad_monitor.where("commander", commander >= 0 ? actors[commander] : null)
+                + " commanderIndex=" + commander;
         if (!calm)
         {
             if (getIntObjVar(self, STATE) != COMBAT)
@@ -754,15 +767,14 @@ public class column_coordinator extends script.base_script
             setObjVar(self, STATE, COMBAT);
             holdGuide(self);
             squad_monitor.event(self, "columnHeartbeat", "state=combat members=" + alive + " fighting=" + fighting
-                    + " mounted=" + mounted + " tailGap=" + utils.getFloatScriptVar(self, PREFIX + "tailGap")
-                    + " tailGapSample=lastCalm commander=" + (commander >= 0 ? actors[commander] : null));
+                    + " mounted=" + mounted + " " + gapDetails(self) + " gapSample=lastCalm " + positions);
             return;
         }
         if (!ready && getIntObjVar(self, DEPARTED) == 0)
         {
             setObjVar(self, STATE, ASSEMBLING);
             squad_monitor.event(self, "columnHeartbeat", "state=assembling members=" + alive + " mounted=" + mounted
-                    + " tailGap=0 tailGapSample=spawn");
+                    + " " + gapDetails(self) + " gapSample=spawn " + positions);
             if (getGameTime() >= utils.getIntScriptVar(self, PREFIX + "setupDeadline"))
             {
                 collapse(self, "setupFailed");
@@ -775,7 +787,9 @@ public class column_coordinator extends script.base_script
             utils.setScriptVar(self, PREFIX + "holdSince", getGameTime());
         }
         setObjVar(self, STATE, MARCHING);
-        float worst = 0, tailGap = 0;
+        float worst = 0, tailGap = 0, worstLag = 0, tailLag = 0, worstNominal = 0;
+        int worstIndex = -1, lagIndex = -1;
+        String worstRole = "none", lagRole = "none";
         int previous = guideIndex;
         for (int index = guideIndex + 1; index < actors.length; index++)
         {
@@ -792,8 +806,28 @@ public class column_coordinator extends script.base_script
             location target = squad_member.trailTarget(actors[index], actors[previous], desired);
             float error = target == null ? Math.max(0, getDistance(getLocation(actors[index]), getLocation(actors[previous])) - desired)
                     : squad_member.groundFormationDistance(getLocation(actors[index]), target);
-            worst = Math.max(worst, error);
+            // Reuse the squad's single-file lag contract: subtract the nominal
+            // spacing, measure horizontally, and do not stop the front because
+            // someone is too close/ahead of its slot. Steering still uses the
+            // actual trail point; keeping these two measurements distinct avoids
+            // a compression -> hold -> more compression feedback loop.
+            float lag = squad_member.formationGap(actors[previous], actors[index], 0.0f, -desired);
+            String role = dataTableGetString(COMPOSITION, rows[index], "role");
+            if (worstIndex < 0 || error > worst)
+            {
+                worst = error;
+                worstIndex = index;
+                worstRole = role;
+                worstNominal = desired;
+            }
+            if (lagIndex < 0 || lag > worstLag)
+            {
+                worstLag = lag;
+                lagIndex = index;
+                lagRole = role;
+            }
             tailGap = error;
+            tailLag = lag;
             dictionary order = new dictionary();
             order.put("owner", self);
             order.put("generation", getIntObjVar(self, GENERATION));
@@ -809,18 +843,23 @@ public class column_coordinator extends script.base_script
             previous = index;
         }
         utils.setScriptVar(self, PREFIX + "tailGap", tailGap);
+        utils.setScriptVar(self, PREFIX + "gapDetails", "tailGap=" + squad_monitor.tenth(tailGap)
+                + " tailLag=" + squad_monitor.tenth(tailLag) + " worstGap=" + squad_monitor.tenth(worst)
+                + " worstIndex=" + worstIndex + " worstRole=" + worstRole
+                + " worstNominalGap=" + squad_monitor.tenth(worstNominal)
+                + " worstLag=" + squad_monitor.tenth(worstLag) + " lagIndex=" + lagIndex + " lagRole=" + lagRole);
         int now = getGameTime();
-        if (worst > HOLD_GAP && now >= utils.getIntScriptVar(self, PREFIX + "holdCooldown")
+        if (worstLag > HOLD_GAP && now >= utils.getIntScriptVar(self, PREFIX + "holdCooldown")
                 && !utils.hasScriptVar(self, PREFIX + "holdSince"))
         {
             utils.setScriptVar(self, PREFIX + "holdSince", now);
         }
         boolean held = utils.hasScriptVar(self, PREFIX + "holdSince");
-        if (held && (worst <= RECOVER_GAP || now - utils.getIntScriptVar(self, PREFIX + "holdSince") >= HOLD_SECONDS))
+        if (held && (worstLag <= RECOVER_GAP || now - utils.getIntScriptVar(self, PREFIX + "holdSince") >= HOLD_SECONDS))
         {
-            if (worst > RECOVER_GAP)
+            if (worstLag > RECOVER_GAP)
             {
-                squad_monitor.event(self, "columnHoldTimeout", "gap=" + worst + " tailGap=" + tailGap);
+                squad_monitor.event(self, "columnHoldTimeout", "gap=" + worstLag + " " + gapDetails(self) + " " + positions);
                 utils.setScriptVar(self, PREFIX + "holdCooldown", now + 30);
             }
             utils.removeScriptVar(self, PREFIX + "holdSince");
@@ -836,9 +875,9 @@ public class column_coordinator extends script.base_script
             marchGuide(self, guide);
         }
         squad_monitor.event(self, "columnHeartbeat", "state=" + (held ? "holding" : "marching")
-                + " members=" + alive + " mounted=" + mounted + " tailGap=" + squad_monitor.tenth(tailGap)
-                + " worstGap=" + squad_monitor.tenth(worst) + " guide=" + guide
-                + " commander=" + (commander >= 0 ? actors[commander] : null));
+                + " members=" + alive + " mounted=" + mounted + " " + gapDetails(self) + " gapSample=current "
+                + "slowestWalk=" + squad_monitor.tenth(slowest) + " guideWalk=" + squad_monitor.tenth(getWalkSpeed(guide))
+                + " guidePercent=" + getMovementPercent(guide) + " " + positions);
     }
 
     public int OnUnloadedFromMemory(obj_id self) throws InterruptedException

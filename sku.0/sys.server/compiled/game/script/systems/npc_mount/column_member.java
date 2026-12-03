@@ -166,12 +166,15 @@ public class column_member extends script.base_script
         {
             resumeMovement(self);
         }
-        // Warm-up after lost history follows the same predecessor with a distance
-        // band. Once history is available, use the existing actual-trail steering.
+        // The native distance-band overload randomizes a surface distance and
+        // adds collision radii. Our table specifies a centre-to-centre offset,
+        // so use the precise offset overload even while history warms up.
         if (utils.getObjIdScriptVar(self, PREFIX + "predecessor") != predecessor
                 || aiGetMovementState(self) != MOVEMENT_FOLLOW)
         {
-            if (!follow(self, predecessor, 0.0f, p.getFloat("gap")))
+            location offset = new location();
+            offset.z = -p.getFloat("gap");
+            if (!follow(self, predecessor, offset))
             {
                 return SCRIPT_CONTINUE;
             }
@@ -179,6 +182,10 @@ public class column_member extends script.base_script
             utils.removeScriptVar(self, squad_member.SCRIPTVAR_TRAIL_OFFSET);
         }
         location target = p.getLocation("target");
+        if (target == null)
+        {
+            target = squad_member.formationSlot(predecessor, 0.0f, -p.getFloat("gap"));
+        }
         if (target != null)
         {
             squad_member.steerToTrail(self, predecessor, target);
