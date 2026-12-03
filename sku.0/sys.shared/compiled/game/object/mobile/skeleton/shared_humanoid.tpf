@@ -28,6 +28,7 @@ containerType = CT_slotted
 tintPalette = "0"
 
 slotDescriptorFilename = "abstract/slot/descriptor/player.iff"
+arrangementDescriptorFilename = "abstract/slot/arrangement/npc_mount_rider.iff"
 
 gameObjectType = GOT_creature_character
 
