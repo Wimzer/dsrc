@@ -117,6 +117,11 @@ public class squad_member extends script.base_script
 
     public static void signal(obj_id actor, String event) throws InterruptedException
     {
+        if (column_member.managed(actor))
+        {
+            column_member.signal(actor, event);
+            return;
+        }
         if (event == null || event.length() == 0 || !managed(actor))
         {
             return;
@@ -1107,7 +1112,7 @@ public class squad_member extends script.base_script
     // Records where the leader has been (oldest first, one point per TRAIL_SPACING metres) and
     // returns the point `back` metres behind the leader along that trail, or null while the
     // trail is still shorter than that.  A leader jump (teleport) restarts the trail.
-    public location trailTarget(obj_id self, obj_id leader, float back) throws InterruptedException
+    public static location trailTarget(obj_id self, obj_id leader, float back) throws InterruptedException
     {
         location here = getLocation(leader);
         if (here == null || isIdValid(here.cell) || back <= 0.0f)
@@ -1150,7 +1155,7 @@ public class squad_member extends script.base_script
 
     // Re-aims the native follow at a trail point by converting it into the leader-relative
     // offset formationSlot uses.  The nominal offset objvars stay untouched.
-    public void steerToTrail(obj_id self, obj_id leader, location target) throws InterruptedException
+    public static void steerToTrail(obj_id self, obj_id leader, location target) throws InterruptedException
     {
         location origin = getLocation(leader);
         if (origin == null || aiGetMovementState(self) != MOVEMENT_FOLLOW)

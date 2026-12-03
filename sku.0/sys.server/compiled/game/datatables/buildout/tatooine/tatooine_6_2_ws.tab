@@ -2296,12 +2296,11 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 1095651	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1316	4	1391	0.7071068	0	0.7071068	0		$|
 1095652	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1308	4	1388	0.7071068	0	0.7071068	0		$|
 1095653	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1308	4	1394	0.7071068	0	0.7071068	0		$|
-1095654	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1072	5	1264	0.7071068	0	0.7071068	0	systems.npc_mount.squad_coordinator	$|
-1095655	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1074	5	1264	0.7071068	0	0.7071068	0		$|
 1095656	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	547.921	3.4	1438.187	0.7071068	0	0.7071068	0	systems.npc_mount.squad_coordinator	$|
 1095657	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	549.921	3.779	1438.187	0.7071068	0	0.7071068	0		$|
 1095658	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	541.921	2.833	1435.187	0.7071068	0	0.7071068	0		$|
 1095659	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	541.921	2.835	1441.187	0.7071068	0	0.7071068	0		$|
+1095660	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	627.488	0.78	984.699	1	0	0	0	systems.npc_mount.column_coordinator	$|
 -1	0	object/tangible/poi/spawnegg/jawa_spawnegg.iff	0	1422	5	1616	-0.700285	0	0.713864	0		pop|0|1|$|
 -2	0	object/path_waypoint/path_waypoint_jawa1.iff	0	1478	5	1643	1	0	0	0		$|
 -3	0	object/path_waypoint/path_waypoint_jawa2.iff	0	1441	5	1565	1	0	0	0		$|

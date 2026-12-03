@@ -535,7 +535,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
     {
         // Managed squads have one route/formation owner. Initial mounting must
         // not release a partial squad or restart its route during recovery.
-        if (squad_member.managed(self))
+        if (squad_member.managed(self) || column_member.managed(self))
         {
             return;
         }
@@ -631,7 +631,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         traceEvent(self, "tether.complete.before", "");
         int result = super.OnAiTetherComplete(self);
         traceEvent(self, "tether.complete.after", "");
-        if (squad_member.managed(self))
+        if (squad_member.managed(self) || column_member.managed(self))
         {
             squad_member.signal(self, "tetherComplete");
             return result;
@@ -643,7 +643,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public int resumeMountedPatrol(obj_id self, dictionary params) throws InterruptedException
     {
-        if (squad_member.managed(self))
+        if (squad_member.managed(self) || column_member.managed(self))
         {
             squad_member.signal(self, "tetherComplete");
             return SCRIPT_CONTINUE;
