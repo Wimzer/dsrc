@@ -11,6 +11,7 @@ import script.library.utils;
 // established three-role squads and solo scout out of this lifecycle.
 public class column_coordinator extends script.base_script
 {
+    public static final float COLUMN_PACE = 0.65f;
     public static final String TABLE = "datatables/npc_mount/columns.iff";
     public static final String COMPOSITION = "datatables/npc_mount/column_members.iff";
     public static final String PREFIX = "npcMountColumn.coordinator.";
@@ -556,7 +557,9 @@ public class column_coordinator extends script.base_script
         {
             return;
         }
-        float percent = baseline * Math.min(1.0f, 0.75f * slowest / speed);
+        // Column-only pace (user, 2026-12-03): 65% of the slowest member, below the squads' 75%,
+        // so banthas have headroom to close gaps after turns.
+        float percent = baseline * Math.min(1.0f, COLUMN_PACE * slowest / speed);
         // Persist only this reversible modifier, so reload cannot compound it.
         setObjVar(guide, column_member.BASE_PERCENT, baseline);
         setObjVar(guide, column_member.WRITTEN_PERCENT, percent);
