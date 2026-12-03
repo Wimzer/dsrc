@@ -43,6 +43,12 @@ public class mounted_sandtrooper extends script.ai.creature_combat
     public static final String SCRIPTVAR_CLEANUP_FINISHED = "npcMount.cleanupFinished";
     public static final String SCRIPTVAR_MOUNT_TRANSFER = "npcMount.mountTransfer";
     public static final String SCRIPTVAR_PATROL_CONFIGURED = "npcMount.patrolConfigured";
+    // Scout-only, non-persistent combat/return episode. The existing coordinator
+    // heartbeat checks it; the setup sequence still owns the native mount transfer.
+    public static final String SCOUT_RECOVERY = "npcMount.scoutRecovery.";
+    public static final int SCOUT_COMBAT = 1, SCOUT_RETURN = 2, SCOUT_MOUNT = 3;
+    public static final int SCOUT_RETURN_SECONDS = 180, SCOUT_PATH_ATTEMPTS = 3;
+    public static final float SCOUT_MOUNT_DISTANCE = 2.0f;
 
     // Temporary, event-only POI13 probe. No timer, behavioral gate or persisted objvar.
     public static final String TRACE_PREFIX = "npcMount.trace14";
@@ -185,6 +191,14 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         rememberSpawner(self);
         setObjVar(self, OBJVAR_FEATURE, true);
         replaceBaseCombatScript(self);
+        if (scoutRecoveryActive(self) || (scoutCombatProfile(self) && isIdValid(getRecordedMount(self))
+                && isIdValid(getRecordedControlDevice(self)) && !isValidMountedPair(self)))
+        {
+            // Script state is not a durable recovery job. Reloading an unmounted
+            // claimed scout must not let initial setup mount it from a distance.
+            scoutRemountFailed(self, "initializeDuringRecovery");
+            return SCRIPT_CONTINUE;
+        }
         if (!hasObjVar(self, OBJVAR_RETIRED))
         {
             setup_sequence.clear(self);
@@ -208,7 +222,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
     {
         if (!isIdValid(self) || !exists(self) || isPlayer(self) || hasObjVar(self, OBJVAR_RETIRED) || isDead(self) || ai_lib.isIncapacitated(self)
                 || utils.hasScriptVar(self, SCRIPTVAR_CLEANUP) || utils.hasScriptVar(self, SCRIPTVAR_CLEANUP_FINISHED)
-                || utils.hasScriptVar(self, SCRIPTVAR_SETUP_WAITING))
+                || utils.hasScriptVar(self, SCRIPTVAR_SETUP_WAITING) || scoutRecoveryActive(self))
         {
             return SCRIPT_CONTINUE;
         }
@@ -313,6 +327,14 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public int mountPreparedPair(obj_id self, dictionary token) throws InterruptedException
     {
+        if (scoutCombatProfile(self) && ai_lib.isInCombat(self))
+        {
+            beginScoutCombat(self);
+        }
+        if (scoutRecoveryActive(self) && !scoutMountPhaseReady(self))
+        {
+            return SCRIPT_CONTINUE;
+        }
         if (!acceptsSetupPhase(self, token, setup_sequence.MOUNT))
         {
             return SCRIPT_CONTINUE;
@@ -347,7 +369,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         }
         // Do this only before the first mount transfer. The driver transform
         // subsequently drives the mount; never correct an active patrol here.
-        if (!groundPreparedPair(self, mount))
+        if (!scoutRecoveryActive(self) && !groundPreparedPair(self, mount))
         {
             failSetup(self, "setupGround", SETUP_ABORT);
             retireInitialSetup(self);
@@ -374,6 +396,11 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         if (!mounted)
         {
             setup_sequence.clear(self);
+            if (scoutRecoveryActive(self))
+            {
+                scoutRemountFailed(self, "mountCreature");
+                return SCRIPT_CONTINUE;
+            }
             failSetup(self, "mountCreature", SETUP_RETRY);
             if (utils.getIntScriptVar(self, SCRIPTVAR_SETUP_ATTEMPTS) >= MAX_SETUP_ATTEMPTS)
             {
@@ -430,6 +457,14 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public int validateMountedPair(obj_id self, dictionary token) throws InterruptedException
     {
+        if (scoutCombatProfile(self) && ai_lib.isInCombat(self))
+        {
+            beginScoutCombat(self);
+        }
+        if (scoutRecoveryActive(self) && !scoutMountPhaseReady(self))
+        {
+            return SCRIPT_CONTINUE;
+        }
         if (!acceptsSetupPhase(self, token, setup_sequence.VALIDATE))
         {
             return SCRIPT_CONTINUE;
@@ -440,7 +475,14 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             failSetup(self, "mountedPairValidation", SETUP_ABORT);
             // Native mount succeeded earlier. A subsequent forced detach must
             // remain terminal, not become an automatic remount retry.
-            retireMountedPair(self, true, "validation.invalidPair");
+            if (scoutRecoveryActive(self))
+            {
+                scoutRemountFailed(self, "mountedPairValidation");
+            }
+            else
+            {
+                retireMountedPair(self, true, "validation.invalidPair");
+            }
             return SCRIPT_CONTINUE;
         }
         setup_sequence.clear(self);
@@ -449,6 +491,11 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         utils.removeScriptVar(self, SCRIPTVAR_SETUP_ATTEMPTS);
         configureMountedMovement(self, getRecordedMount(self));
         traceEvent(self, "setup.validated", "");
+        if (scoutRecoveryActive(self))
+        {
+            finishScoutRemount(self);
+            return SCRIPT_CONTINUE;
+        }
         squad_member.signal(self, "mountedReady");
         return SCRIPT_CONTINUE;
     }
@@ -624,6 +671,11 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public void retireInitialSetup(obj_id self) throws InterruptedException
     {
+        if (scoutRecoveryActive(self))
+        {
+            scoutRemountFailed(self, getStringObjVar(self, OBJVAR_FAILURE_STAGE));
+            return;
+        }
         setup_sequence.clear(self);
         // Exhaust only this bounded setup burst, not the fresh spawn's eligibility.
         // A later candidate announcement (or initialize) may restart it. Genuine
@@ -956,9 +1008,328 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         return getObjIdObjVar(rider, OBJVAR_CONTROL_DEVICE);
     }
 
+    public static boolean scoutCombatProfile(obj_id self) throws InterruptedException
+    {
+        return squad_member.managed(self) && getIntObjVar(self, squad_member.OBJVAR_ROLE) == squad_state.ROLE_LEADER
+                && "mos_eisley_speeder_scout".equals(getStringObjVar(self, squad_member.OBJVAR_PROFILE));
+    }
+
+    public static boolean scoutRecoveryActive(obj_id self) throws InterruptedException
+    {
+        return isIdValid(self) && exists(self) && utils.hasScriptVar(self, SCOUT_RECOVERY + "phase");
+    }
+
+    public static void scoutCalm(obj_id self) throws InterruptedException
+    {
+        if (scoutRecoveryActive(self) && !ai_lib.isInCombat(self))
+        {
+            // TetherComplete may fire before native retreating is cleared. The
+            // heartbeat also checks aiIsTethered before issuing any movement.
+            utils.setScriptVar(self, SCOUT_RECOVERY + "calm", 1);
+        }
+    }
+
+    public int OnEnteredCombat(obj_id self) throws InterruptedException
+    {
+        beginScoutCombat(self);
+        // Equip the normal weapon and run the ordinary on-foot combat frame.
+        return super.OnEnteredCombat(self);
+    }
+
+    public void beginScoutCombat(obj_id self) throws InterruptedException
+    {
+        if (!scoutCombatProfile(self) || hasObjVar(self, OBJVAR_RETIRED) || isDead(self)
+                || ai_lib.isIncapacitated(self) || (!scoutRecoveryActive(self) && !hasObjVar(self, OBJVAR_SETUP_COMPLETE)
+                && !isPreparedAuxiliaryPair(self, getRecordedMount(self), getRecordedControlDevice(self)))
+                || utils.getIntScriptVar(self, SCOUT_RECOVERY + "phase") == SCOUT_COMBAT)
+        {
+            return;
+        }
+        if (!scoutRecoveryActive(self))
+        {
+            obj_id coordinator = getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR);
+            squad_member.nearestPatrolPoint(self, utils.getLocationArrayScriptVar(coordinator, squad_coordinator.SCRIPTVAR_ROUTE));
+            location direction = utils.getLocationScriptVar(self, squad_member.SCRIPTVAR_SOLO_DIRECTION);
+            if (direction != null)
+            {
+                utils.setScriptVar(self, SCOUT_RECOVERY + "direction", new location(direction));
+            }
+            if (utils.hasScriptVar(self, squad_member.SCRIPTVAR_SOLO_INDEX))
+            {
+                utils.setScriptVar(self, SCOUT_RECOVERY + "index", utils.getIntScriptVar(self, squad_member.SCRIPTVAR_SOLO_INDEX));
+            }
+            utils.setScriptVar(self, SCOUT_RECOVERY + "epoch", getIntObjVar(self, squad_member.OBJVAR_EPOCH));
+            utils.setScriptVar(self, SCOUT_RECOVERY + "generation", getIntObjVar(self, squad_member.OBJVAR_GENERATION));
+        }
+        utils.setScriptVar(self, SCOUT_RECOVERY + "phase", SCOUT_COMBAT);
+        utils.removeScriptVar(self, SCOUT_RECOVERY + "calm");
+        setup_sequence.clear(self);
+        utils.setScriptVar(self, SCRIPTVAR_SETUP_WAITING, true);
+        // Setup-complete means a mounted pair, not a retained parked claim.
+        // Remove it BEFORE native detach can emit posture/lost-item callbacks.
+        removeObjVar(self, OBJVAR_SETUP_COMPLETE);
+        removeObjVar(self, squad_member.OBJVAR_MOUNT_READY);
+        removeObjVar(self, squad_member.OBJVAR_PERMISSION);
+        if (hasSuspendedMovement(self))
+        {
+            resumeMovement(self);
+        }
+        stop(self);
+        ai_lib.clearPatrolPath(self);
+        queueClear(self);
+        obj_id mount = getRecordedMount(self);
+        if (isIdValid(getMountId(self)) && getMountId(self) != mount)
+        {
+            scoutRemountFailed(self, "foreignMount");
+            return;
+        }
+        if (getMountId(self) == mount && isIdValid(mount))
+        {
+            dismountCreature(self);
+            if (isIdValid(getMountId(self)))
+            {
+                scoutRemountFailed(self, "dismountRejected");
+                return;
+            }
+            squad_monitor.event(getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR), "scoutDismount",
+                    "actor=" + self + " bike=" + mount + " " + squad_monitor.where("bike", mount));
+        }
+        if (!isPreparedAuxiliaryPair(self, mount, getRecordedControlDevice(self)) || !isMountCandidate(mount))
+        {
+            scoutRemountFailed(self, "bikeUnavailable");
+            return;
+        }
+        // Retain the candidate's sentinel/invulnerable/no-loot configuration.
+        // Never resume its autonomous movement or store/despawn the parked bike.
+        stopCombat(mount);
+        stop(mount);
+        if (!hasSuspendedMovement(mount))
+        {
+            suspendMovement(mount);
+        }
+    }
+
+    public boolean currentScoutEpisode(obj_id self) throws InterruptedException
+    {
+        obj_id coordinator = getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR);
+        int epoch = utils.getIntScriptVar(self, SCOUT_RECOVERY + "epoch");
+        int generation = utils.getIntScriptVar(self, SCOUT_RECOVERY + "generation");
+        return scoutCombatProfile(self) && !hasObjVar(self, OBJVAR_RETIRED)
+                && isIdValid(coordinator) && exists(coordinator)
+                && epoch > 0 && generation > 0
+                && epoch == getIntObjVar(self, squad_member.OBJVAR_EPOCH)
+                && generation == getIntObjVar(self, squad_member.OBJVAR_GENERATION)
+                && epoch == getIntObjVar(coordinator, squad_coordinator.OBJVAR_EPOCH)
+                && generation == getIntObjVar(coordinator, squad_coordinator.OBJVAR_GENERATION);
+    }
+
+    public int checkScoutRecovery(obj_id self, dictionary params) throws InterruptedException
+    {
+        if (!scoutRecoveryActive(self) || isDead(self) || ai_lib.isIncapacitated(self))
+        {
+            return SCRIPT_CONTINUE;
+        }
+        if (!currentScoutEpisode(self))
+        {
+            scoutRemountFailed(self, "ownerChanged");
+            return SCRIPT_CONTINUE;
+        }
+        obj_id mount = getRecordedMount(self);
+        if (!isPreparedAuxiliaryPair(self, mount, getRecordedControlDevice(self)) || !isMountCandidate(mount))
+        {
+            scoutRemountFailed(self, "bikeUnavailable");
+            return SCRIPT_CONTINUE;
+        }
+        if (ai_lib.isInCombat(self))
+        {
+            beginScoutCombat(self);
+            return SCRIPT_CONTINUE;
+        }
+        if (aiIsTethered(self) || utils.getIntScriptVar(self, SCOUT_RECOVERY + "calm") == 0)
+        {
+            return SCRIPT_CONTINUE;
+        }
+        int phase = utils.getIntScriptVar(self, SCOUT_RECOVERY + "phase");
+        if (phase == SCOUT_COMBAT)
+        {
+            utils.setScriptVar(self, SCOUT_RECOVERY + "phase", SCOUT_RETURN);
+            utils.setScriptVar(self, SCOUT_RECOVERY + "deadline", getGameTime() + SCOUT_RETURN_SECONDS);
+            utils.setScriptVar(self, SCOUT_RECOVERY + "paths", 0);
+            if (hasSuspendedMovement(self))
+            {
+                resumeMovement(self);
+            }
+            stop(self);
+            ai_lib.clearPatrolPath(self);
+            squad_monitor.event(getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR), "scoutRemountStart",
+                    "actor=" + self + " bike=" + mount + " timeout=" + SCOUT_RETURN_SECONDS);
+            phase = SCOUT_RETURN;
+        }
+        if (getGameTime() >= utils.getIntScriptVar(self, SCOUT_RECOVERY + "deadline"))
+        {
+            scoutRemountFailed(self, "returnTimeout");
+            return SCRIPT_CONTINUE;
+        }
+        if (phase != SCOUT_RETURN)
+        {
+            return SCRIPT_CONTINUE;
+        }
+        location here = getLocation(self), parked = getLocation(mount);
+        if (!squad_member.sameSpace(here, parked))
+        {
+            scoutRemountFailed(self, "bikeDifferentSpace");
+            return SCRIPT_CONTINUE;
+        }
+        if (getDistance(here, parked) <= SCOUT_MOUNT_DISTANCE)
+        {
+            stop(self);
+            utils.setScriptVar(self, SCOUT_RECOVERY + "phase", SCOUT_MOUNT);
+            utils.removeScriptVar(self, SCRIPTVAR_SETUP_WAITING);
+            dictionary token = setup_sequence.begin(self, mount, getRecordedControlDevice(self), setup_sequence.MOUNT);
+            messageTo(self, "mountPreparedPair", token, SETUP_RETRY_DELAY, false);
+        }
+        else if (utils.getIntScriptVar(self, SCOUT_RECOVERY + "paths") == 0 || aiGetMovementState(self) == MOVEMENT_IDLE)
+        {
+            int paths = utils.getIntScriptVar(self, SCOUT_RECOVERY + "paths");
+            if (paths >= SCOUT_PATH_ATTEMPTS)
+            {
+                scoutRemountFailed(self, "returnPathFailed");
+                return SCRIPT_CONTINUE;
+            }
+            utils.setScriptVar(self, SCOUT_RECOVERY + "paths", paths + 1);
+            setMovementWalk(self);
+            // No range shortcut, setLocation or scripted warp. Normal native AI
+            // pathing (including its stock stuck recovery) remains in force.
+            pathTo(self, parked);
+        }
+        return SCRIPT_CONTINUE;
+    }
+
+    public boolean scoutMountPhaseReady(obj_id self) throws InterruptedException
+    {
+        if (!currentScoutEpisode(self))
+        {
+            scoutRemountFailed(self, "ownerChanged");
+            return false;
+        }
+        if (ai_lib.isInCombat(self))
+        {
+            beginScoutCombat(self);
+            return false;
+        }
+        if (utils.getIntScriptVar(self, SCOUT_RECOVERY + "phase") != SCOUT_MOUNT || aiIsTethered(self))
+        {
+            return false;
+        }
+        if (getGameTime() >= utils.getIntScriptVar(self, SCOUT_RECOVERY + "deadline"))
+        {
+            scoutRemountFailed(self, "returnTimeout");
+            return false;
+        }
+        obj_id mount = getRecordedMount(self);
+        if (!isPreparedAuxiliaryPair(self, mount, getRecordedControlDevice(self)) || !isMountCandidate(mount))
+        {
+            scoutRemountFailed(self, "bikeUnavailable");
+            return false;
+        }
+        location here = getLocation(self), parked = getLocation(mount);
+        if (!squad_member.sameSpace(here, parked) || getDistance(here, parked) > SCOUT_MOUNT_DISTANCE)
+        {
+            scoutRemountFailed(self, "bikeMovedBeforeMount");
+            return false;
+        }
+        return true;
+    }
+
+    public void restoreScoutDirection(obj_id self) throws InterruptedException
+    {
+        squad_member.clearSoloPatrolHint(self);
+        location direction = utils.getLocationScriptVar(self, SCOUT_RECOVERY + "direction");
+        if (direction != null)
+        {
+            utils.setScriptVar(self, squad_member.SCRIPTVAR_SOLO_DIRECTION, new location(direction));
+        }
+        if (utils.hasScriptVar(self, SCOUT_RECOVERY + "index"))
+        {
+            utils.setScriptVar(self, squad_member.SCRIPTVAR_SOLO_INDEX, utils.getIntScriptVar(self, SCOUT_RECOVERY + "index"));
+        }
+        location here = getLocation(self);
+        if (here != null)
+        {
+            utils.setScriptVar(self, squad_member.SCRIPTVAR_SOLO_SAMPLE, new location(here));
+        }
+    }
+
+    public void clearScoutRecovery(obj_id self) throws InterruptedException
+    {
+        String[] keys = {"phase", "calm", "deadline", "paths", "direction", "index", "epoch", "generation"};
+        for (String key : keys)
+        {
+            utils.removeScriptVar(self, SCOUT_RECOVERY + key);
+        }
+    }
+
+    public void finishScoutRemount(obj_id self) throws InterruptedException
+    {
+        if (getIntObjVar(self, squad_member.OBJVAR_PATROL_EPOCH) <= 0)
+        {
+            // Combat before initial departure still belongs to the ordinary
+            // ready/assembly handshake, not the lost-patrol restart path.
+            clearScoutRecovery(self);
+            squad_monitor.event(getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR), "scoutRemounted",
+                    "actor=" + self + " bike=" + getRecordedMount(self) + " initialDeparture=1");
+            squad_member.signal(self, "mountedReady");
+            squad_member.signal(self, "calmReady");
+            return;
+        }
+        restoreScoutDirection(self);
+        obj_id coordinator = getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR);
+        location[] route = utils.getLocationArrayScriptVar(coordinator, squad_coordinator.SCRIPTVAR_ROUTE);
+        int nearest = squad_member.nearestPatrolPoint(self, route);
+        if (route == null || route.length < 3 || nearest < 0)
+        {
+            scoutRemountFailed(self, "patrolDirectionUnavailable");
+            return;
+        }
+        clearScoutRecovery(self);
+        squad_member.clearPatrolRetry(self);
+        int epoch = getIntObjVar(self, squad_member.OBJVAR_EPOCH);
+        int generation = getIntObjVar(self, squad_member.OBJVAR_GENERATION);
+        setObjVar(self, squad_member.OBJVAR_PERMISSION, generation);
+        setObjVar(self, squad_member.OBJVAR_PATROL_EPOCH, epoch);
+        setObjVar(self, squad_member.OBJVAR_PATROL_GENERATION, generation);
+        stop(self);
+        squad_member.setPatrolPace(self);
+        squad_member.startPatrolAt(self, route, nearest);
+        squad_monitor.event(coordinator, "scoutRemounted", "actor=" + self + " bike=" + getRecordedMount(self)
+                + " startAuthored=" + (nearest + 1));
+        squad_member.signal(self, "mountedReady");
+        squad_member.signal(self, "calmReady");
+    }
+
+    public void scoutRemountFailed(obj_id self, String reason) throws InterruptedException
+    {
+        squad_monitor.event(getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR), "scoutRemountFailed",
+                "actor=" + self + " reason=" + reason);
+        if (scoutRecoveryActive(self))
+        {
+            restoreScoutDirection(self);
+        }
+        clearScoutRecovery(self);
+        retireMountedPair(self, true, "scout." + reason);
+        if (!isDead(self) && !ai_lib.isInCombat(self) && !aiIsTethered(self))
+        {
+            squad_member.signal(self, "calmReady");
+        }
+    }
+
     public void attack(obj_id target) throws InterruptedException
     {
         obj_id self = getSelf();
+        if (scoutCombatProfile(self) && ai_lib.isInCombat(self))
+        {
+            beginScoutCombat(self);
+        }
         if (setup_sequence.pending(self))
         {
             return;
@@ -1024,6 +1395,10 @@ public class mounted_sandtrooper extends script.ai.creature_combat
     public void move(obj_id target) throws InterruptedException
     {
         obj_id self = getSelf();
+        if (scoutCombatProfile(self) && ai_lib.isInCombat(self))
+        {
+            beginScoutCombat(self);
+        }
         if (setup_sequence.pending(self))
         {
             return;
@@ -1095,6 +1470,10 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public int npcMountedShot(obj_id self, obj_id target, String params, float defaultTime) throws InterruptedException
     {
+        if (scoutCombatProfile(self))
+        {
+            return SCRIPT_OVERRIDE;
+        }
         if (!isIdValid(self) || !exists(self) || isPlayer(self) || !hasObjVar(self, OBJVAR_FEATURE) || hasObjVar(self, OBJVAR_RETIRED)
                 || setup_sequence.pending(self))
         {
@@ -1146,6 +1525,11 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         obj_id auxiliary = params.getObjId("auxiliary");
         if (isIdValid(auxiliary) && (auxiliary == getRecordedMount(self) || auxiliary == getRecordedControlDevice(self)))
         {
+            if (scoutRecoveryActive(self))
+            {
+                scoutRemountFailed(self, "auxiliary." + params.getString("traceEvent"));
+                return SCRIPT_CONTINUE;
+            }
             if (!hasObjVar(self, OBJVAR_SETUP_COMPLETE))
             {
                 failSetup(self, auxiliary == getRecordedMount(self) ? "mountUnavailable" : "controlDeviceUnavailable", SETUP_ABORT);
@@ -1183,6 +1567,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             return;
         }
         setup_sequence.clear(self);
+        clearScoutRecovery(self);
         clearMountedPatrol(self);
         // Cleanup never acquires a nearby candidate: independent respawn timers
         // mean it may already belong to the next generation.

@@ -392,6 +392,12 @@ public class squad_member extends script.base_script
             clearFormationHold(self);
             return SCRIPT_CONTINUE;
         }
+        if (mounted_sandtrooper.scoutRecoveryActive(self))
+        {
+            // Stock combat/tether and then the bike return own this actor until
+            // remount validation. A queued squad move cannot steal that path.
+            return SCRIPT_CONTINUE;
+        }
         if ("formationHold".equals(command))
         {
             holdFormationPatrol(self, params, epoch, generation);
@@ -687,7 +693,7 @@ public class squad_member extends script.base_script
         setObjVar(actor, OBJVAR_PATROL_GENERATION, generation);
     }
 
-    public void clearPatrolRetry(obj_id actor) throws InterruptedException
+    public static void clearPatrolRetry(obj_id actor) throws InterruptedException
     {
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_PENDING);
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_COUNT);
@@ -696,7 +702,7 @@ public class squad_member extends script.base_script
         utils.removeScriptVar(actor, SCRIPTVAR_PATROL_RETRY_EXHAUSTED);
     }
 
-    public void startPatrolAt(obj_id actor, location[] route, int start) throws InterruptedException
+    public static void startPatrolAt(obj_id actor, location[] route, int start) throws InterruptedException
     {
         // base_class.patrol(location[], ..., startPoint) forwards zero to native.
         // Only a NEW patrol needs a cyclic reorder. Never rotate/replace an
@@ -713,7 +719,7 @@ public class squad_member extends script.base_script
         ai_lib.setPatrolPath(actor, ordered, 0);
     }
 
-    public void setPatrolPace(obj_id actor) throws InterruptedException
+    public static void setPatrolPace(obj_id actor) throws InterruptedException
     {
         if (getIntObjVar(actor, OBJVAR_ROLE) == squad_state.ROLE_LEADER
                 && squad_binding.soloProfile(getObjIdObjVar(actor, OBJVAR_COORDINATOR))
@@ -1338,6 +1344,10 @@ public class squad_member extends script.base_script
 
     public int OnMovePathComplete(obj_id self) throws InterruptedException
     {
+        if (mounted_sandtrooper.scoutRecoveryActive(self))
+        {
+            return SCRIPT_CONTINUE;
+        }
         if (!currentMoveCommand(self))
         {
             return SCRIPT_CONTINUE;
@@ -1362,6 +1372,12 @@ public class squad_member extends script.base_script
 
     public int OnMovePathNotFound(obj_id self) throws InterruptedException
     {
+        if (mounted_sandtrooper.scoutRecoveryActive(self))
+        {
+            // These native callbacks have no episode token. Let the heartbeat
+            // reconcile position/idle state and enforce the bounded return.
+            return SCRIPT_CONTINUE;
+        }
         patrolDiagnostic(self, "pathNotFound");
         if (currentMoveCommand(self))
         {
@@ -1424,6 +1440,11 @@ public class squad_member extends script.base_script
     // only movement appropriate to its current state.
     public int resumeDefaultCalmBehavior(obj_id self, dictionary params) throws InterruptedException
     {
+        mounted_sandtrooper.scoutCalm(self);
+        if (mounted_sandtrooper.scoutRecoveryActive(self))
+        {
+            return SCRIPT_CONTINUE;
+        }
         if (getIntObjVar(self, OBJVAR_PATROL_EPOCH) > 0)
         {
             patrolDiagnostic(self, "calmCallback");
@@ -1446,6 +1467,7 @@ public class squad_member extends script.base_script
 
     public int OnAiTetherComplete(obj_id self) throws InterruptedException
     {
+        mounted_sandtrooper.scoutCalm(self);
         signal(self, "tetherComplete");
         return SCRIPT_CONTINUE;
     }

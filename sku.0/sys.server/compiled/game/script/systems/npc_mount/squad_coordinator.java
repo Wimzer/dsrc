@@ -313,6 +313,11 @@ public class squad_coordinator extends script.base_script
             return SCRIPT_CONTINUE;
         }
         checkDeparture(self);
+        obj_id scout = members(self)[squad_state.ROLE_LEADER];
+        if (mounted_sandtrooper.scoutRecoveryActive(scout))
+        {
+            messageTo(scout, "checkScoutRecovery", null, 0.0f, false);
+        }
         checkCalmLeaderProgress(self);
         squad_member.observeSoloPatrol(self);
         int state = getIntObjVar(self, OBJVAR_STATE);
