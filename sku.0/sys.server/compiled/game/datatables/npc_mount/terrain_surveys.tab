@@ -1,3 +1,7 @@
 name	profile	x0	z0	x1	z1	step	halfWidth
 s	s	f	f	f	f	f	f
-no_terrain_survey	no_terrain_survey_profile	0	0	0	0	25	100
+gcw_eisley_10m_west_01	mos_eisley_city_survey	3200	-5250	3200	-4350	10	100
+gcw_eisley_10m_midwest_01	mos_eisley_city_survey	3400	-5250	3400	-4350	10	100
+gcw_eisley_10m_mideast_01	mos_eisley_city_survey	3600	-5250	3600	-4350	10	100
+gcw_eisley_10m_east_01	mos_eisley_city_survey	3800	-5250	3800	-4350	10	100
+gcw_eisley_50m_outskirts_01	mos_eisley_city_survey	3500	-5350	3500	-4250	50	600

@@ -51,6 +51,8 @@ public class squad_monitor extends script.base_script
     public static final String TERRAIN = "squadMonitorTerrain";
     public static final String TERRAIN_PREFIX = "npcMountSquad.terrain.";
     public static final String OBJVAR_TERRAIN_DONE = TERRAIN_PREFIX + "done";
+    public static final String TERRAIN_COMPLETED = TERRAIN_PREFIX + "completed.";
+    public static final String CENSUS_ROW = "npcMountSurvey.censusRow";
     public static final int TERRAIN_MAX_ROWS = 256, TERRAIN_MAX_COLUMNS = 25;
 
     public squad_monitor()
@@ -101,71 +103,115 @@ public class squad_monitor extends script.base_script
 
     public static void startTerrainSurvey(obj_id coordinator) throws InterruptedException
     {
-        // One versioned, finite survey for the scout only. The city census and
-        // the three existing squads do not expand to cover the whole planet.
+        startTerrainSurvey(coordinator, getStringObjVar(coordinator, squad_coordinator.OBJVAR_PROFILE), false);
+    }
+
+    public static boolean validSurveyId(String id)
+    {
+        if (id == null || id.length() == 0 || id.length() > 80)
+        {
+            return false;
+        }
+        for (int i = 0; i < id.length(); i++)
+        {
+            char c = id.charAt(i);
+            if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z')
+                    && !(c >= '0' && c <= '9') && c != '_')
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static dictionary terrainPlan(int row) throws InterruptedException
+    {
+        dictionary p = new dictionary();
+        p.put("id", dataTableGetString(TERRAIN_TABLE, row, "name"));
+        String[] fields = {"x0", "z0", "x1", "z1", "step", "halfWidth"};
+        for (String field : fields)
+        {
+            p.put(field, dataTableGetFloat(TERRAIN_TABLE, row, field));
+        }
+        return p;
+    }
+
+    // Legacy profiles keep their single-survey semantics. Autonomous runners
+    // drain all valid rows bound by the existing profile (runner/site key).
+    public static boolean startTerrainSurvey(obj_id coordinator, String binding, boolean perSurvey) throws InterruptedException
+    {
         if (!dataTableOpen(TERRAIN_TABLE))
         {
-            return;
+            return false;
         }
         for (int row = 0; row < dataTableGetNumRows(TERRAIN_TABLE); row++)
         {
-            if (!dataTableGetString(TERRAIN_TABLE, row, "profile").equals(
-                    getStringObjVar(coordinator, squad_coordinator.OBJVAR_PROFILE)))
+            if (!dataTableGetString(TERRAIN_TABLE, row, "profile").equals(binding))
             {
                 continue;
             }
-            dictionary p = new dictionary();
-            p.put("id", dataTableGetString(TERRAIN_TABLE, row, "name"));
-            String[] fields = {"x0", "z0", "x1", "z1", "step", "halfWidth"};
-            for (String field : fields)
+            dictionary p = terrainPlan(row);
+            boolean done = perSurvey ? hasObjVar(coordinator, TERRAIN_COMPLETED + p.getString("id"))
+                    : p.getString("id").equals(getStringObjVar(coordinator, OBJVAR_TERRAIN_DONE));
+            if (!validTerrainPlan(p) || (perSurvey && !validSurveyId(p.getString("id"))) || done)
             {
-                p.put(field, dataTableGetFloat(TERRAIN_TABLE, row, field));
-            }
-            if (!validTerrainPlan(p) || p.getString("id").equals(getStringObjVar(coordinator, OBJVAR_TERRAIN_DONE)))
-            {
-                return;
+                if (perSurvey)
+                {
+                    continue;
+                }
+                return false;
             }
             int token = utils.getIntScriptVar(coordinator, SCRIPTVAR_TOKEN);
             if (token == utils.getIntScriptVar(coordinator, TERRAIN_PREFIX + "token")
                     && p.getString("id").equals(utils.getStringScriptVar(coordinator, TERRAIN_PREFIX + "id")))
             {
-                return;
+                return true;
             }
             location at = getLocation(coordinator);
-            if (at == null || !"tatooine".equals(at.area) || isIdValid(at.cell))
+            if (at == null || (!perSurvey && !"tatooine".equals(at.area)) || isIdValid(at.cell))
             {
-                return;
+                return false;
             }
             utils.setScriptVar(coordinator, TERRAIN_PREFIX + "token", token);
             utils.setScriptVar(coordinator, TERRAIN_PREFIX + "id", p.getString("id"));
             utils.setScriptVar(coordinator, TERRAIN_PREFIX + "row", 0);
             p.put("token", token);
             p.put("row", 0);
+            p.put("perSurvey", perSurvey ? 1 : 0);
             event(coordinator, "terrainBegin", "id=" + p.getString("id") + " rows=" + terrainRows(p)
                     + " columns=" + terrainColumns(p) + " x0=" + p.getFloat("x0") + " z0=" + p.getFloat("z0")
                     + " x1=" + p.getFloat("x1") + " z1=" + p.getFloat("z1")
                     + " step=" + p.getFloat("step") + " halfWidth=" + p.getFloat("halfWidth"));
-            messageTo(coordinator, TERRAIN, p, CENSUS_DELAY, false);
-            return;
+            messageTo(coordinator, TERRAIN, p, perSurvey ? 1.0f : CENSUS_DELAY, false);
+            return true;
         }
+        return false;
     }
 
-    public static void terrainRow(obj_id coordinator, dictionary p) throws InterruptedException
+    public static boolean terrainRow(obj_id coordinator, dictionary p) throws InterruptedException
     {
         if (!current(coordinator, p) || !validTerrainPlan(p)
                 || !p.getString("id").equals(utils.getStringScriptVar(coordinator, TERRAIN_PREFIX + "id"))
-                || p.getString("id").equals(getStringObjVar(coordinator, OBJVAR_TERRAIN_DONE))
+                || (p.getInt("perSurvey") == 1 ? hasObjVar(coordinator, TERRAIN_COMPLETED + p.getString("id"))
+                    : p.getString("id").equals(getStringObjVar(coordinator, OBJVAR_TERRAIN_DONE)))
                 || p.getInt("row") != utils.getIntScriptVar(coordinator, TERRAIN_PREFIX + "row") || p.getInt("row") < 0)
         {
-            return;
+            return false;
         }
         int row = p.getInt("row"), rows = terrainRows(p), columns = terrainColumns(p);
         if (row >= rows)
         {
-            setObjVar(coordinator, OBJVAR_TERRAIN_DONE, p.getString("id"));
+            if (p.getInt("perSurvey") == 1)
+            {
+                setObjVar(coordinator, TERRAIN_COMPLETED + p.getString("id"), 1);
+            }
+            else
+            {
+                setObjVar(coordinator, OBJVAR_TERRAIN_DONE, p.getString("id"));
+            }
             event(coordinator, "terrainDone", "id=" + p.getString("id") + " rows=" + rows
                     + " columns=" + columns + " samples=" + rows * columns);
-            return;
+            return true;
         }
         float dx = p.getFloat("x1") - p.getFloat("x0"), dz = p.getFloat("z1") - p.getFloat("z0");
         float length = (float) Math.sqrt(dx * dx + dz * dz);
@@ -181,27 +227,65 @@ public class squad_monitor extends script.base_script
         utils.setScriptVar(coordinator, TERRAIN_PREFIX + "row", row + 1);
         p.put("row", row + 1);
         messageTo(coordinator, TERRAIN, p, 1.0f, false);
+        return false;
+    }
+
+    public static boolean validCensusPlan(dictionary p)
+    {
+        String[] fields = {"x0", "z0", "x1", "z1", "step", "range"};
+        for (String field : fields)
+        {
+            float value = p.getFloat(field);
+            if (value != value || Math.abs(value) > 8192.0f)
+            {
+                return false;
+            }
+        }
+        float step = p.getFloat("step"), range = p.getFloat("range");
+        return p.getFloat("x1") > p.getFloat("x0") && p.getFloat("z1") > p.getFloat("z0")
+                && step >= 10 && step <= 100 && range >= step * 0.71f && range <= 100
+                && Math.ceil((p.getFloat("x1") - p.getFloat("x0")) / step) + 1 <= 25
+                && Math.ceil((p.getFloat("z1") - p.getFloat("z0")) / step) + 1 <= 256;
     }
 
     // Logs every solid exterior non-creature object within range of one row of grid points.
     // Objects near two grid points are logged twice; the viewer removes duplicates.
-    public static void censusRow(obj_id coordinator, dictionary params) throws InterruptedException
+    public static boolean censusRow(obj_id coordinator, dictionary params) throws InterruptedException
     {
         if (!current(coordinator, params))
         {
-            return;
+            return false;
         }
+        boolean bounded = params.getInt("bounded") == 1;
+        if (bounded && (!validCensusPlan(params) || params.getInt("row") < 0
+                || params.getInt("row") != utils.getIntScriptVar(coordinator, CENSUS_ROW)))
+        {
+            return false;
+        }
+        float x0 = bounded ? params.getFloat("x0") : CENSUS_X0;
+        float x1 = bounded ? params.getFloat("x1") : CENSUS_X1;
+        float z0 = bounded ? params.getFloat("z0") : CENSUS_Z0;
+        float z1 = bounded ? params.getFloat("z1") : CENSUS_Z1;
+        float step = bounded ? params.getFloat("step") : CENSUS_STEP;
+        float range = bounded ? params.getFloat("range") : CENSUS_RANGE;
         int row = params.getInt("row");
-        float z = CENSUS_Z0 + row * CENSUS_STEP;
-        if (z > CENSUS_Z1)
+        float z = z0 + row * step;
+        if (bounded ? row > (int)Math.ceil((z1 - z0) / step) : z > z1)
         {
             event(coordinator, "censusDone", "rows=" + row);
-            return;
+            if (bounded)
+            {
+                utils.setScriptVar(coordinator, CENSUS_ROW, -1);
+            }
+            return true;
         }
+        z = Math.min(z1, z);
         String area = getLocation(coordinator).area;
-        for (float x = CENSUS_X0; x <= CENSUS_X1; x += CENSUS_STEP)
+        int columns = bounded ? (int)Math.ceil((x1 - x0) / step) + 1 : (int)((x1 - x0) / step) + 1;
+        for (int column = 0; column < columns; column++)
         {
-            obj_id[] found = getNonCreaturesInRange(new location(x, getHeightAtLocation(x, z), z, area), CENSUS_RANGE);
+            float x = Math.min(x1, x0 + column * step);
+            obj_id[] found = getNonCreaturesInRange(new location(x, getHeightAtLocation(x, z), z, area), range);
             if (found == null)
             {
                 continue;
@@ -223,7 +307,12 @@ public class squad_monitor extends script.base_script
             }
         }
         params.put("row", row + 1);
+        if (bounded)
+        {
+            utils.setScriptVar(coordinator, CENSUS_ROW, row + 1);
+        }
         messageTo(coordinator, CENSUS, params, 1.0f, false);
+        return false;
     }
 
     public static void event(obj_id coordinator, String name, String detail) throws InterruptedException

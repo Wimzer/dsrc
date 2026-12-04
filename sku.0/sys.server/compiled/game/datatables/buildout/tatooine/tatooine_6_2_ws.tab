@@ -2312,3 +2312,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -25	0	object/tangible/spawning/static_npc/herald_tatooine_01_errik.iff	0	1333	4	1646	0.446197813	0	-0.894934362	0		$|
 -26	0	object/tangible/spawning/static_npc/static_quests_record_keeper_tatooine.iff	0	1337.62	4	1351.29	1	0	0	0		$|
 -27	0	object/tangible/npc/storyline_npc/rebel_coordinator_spawner.iff	0	1237.8	5	1620.1	1	0	0	0		$|
+1095661	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1372	5	1024	1	0	0	0	systems.npc_mount.survey_runner	$|
