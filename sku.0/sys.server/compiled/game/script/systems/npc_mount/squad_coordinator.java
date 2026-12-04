@@ -34,7 +34,8 @@ public class squad_coordinator extends script.base_script
     public static final String SHARED_TRAIL = PREFIX + "guideTrail";
     public static final String TRAIL_STAMP = PREFIX + "guideTrailStamp";
     public static final int GUIDE_TRAIL_POINTS = 512;
-    public static final float GUIDE_LOOK_AHEAD = 1.0f;
+    public static final float GUIDE_LOOK_AHEAD = 3.0f;
+    public static final float GUIDE_HOLD_STEP = 1.0f;
 
     public static boolean usesGuideTrail(obj_id coordinator) throws InterruptedException
     {
@@ -400,6 +401,12 @@ public class squad_coordinator extends script.base_script
                 if (!squad_binding.soloProfile(self) && living(current[role]))
                 {
                     detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, current[role], role));
+                    if (usesGuideTrail(self))
+                    {
+                        location offset = formationOffset(self, role);
+                        detail += " lag" + role + "=" + squad_monitor.tenth(squad_member.formationSeparation(
+                                current[0], current[role], offset.x, offset.z));
+                    }
                 }
             }
             squad_monitor.event(self, "heartbeat", detail);
@@ -1258,13 +1265,15 @@ public class squad_coordinator extends script.base_script
         {
             return;
         }
+        location offset = formationOffset(self, role);
+        obj_id leader = members(self)[squad_state.ROLE_LEADER];
         if (getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING || getBooleanObjVar(self, OBJVAR_CASUALTY)
                 || occupiedMask(self) != requiredMembers(self) || !allMembersCalm(self)
-                || escortSlotDistance(self, actor, role) <= squad_member.FORMATION_ALERT_DISTANCE)
+                || squad_member.formationSeparation(leader, actor, offset.x, offset.z)
+                        <= squad_member.formationAlertDistance(self, offset.z))
         {
             return;
         }
-        obj_id leader = members(self)[squad_state.ROLE_LEADER];
         if (!memberMatchesRole(self, leader, squad_state.ROLE_LEADER)
                 || usesGuideTrail(self) && !guideTrailReady(self, leader))
         {
@@ -1286,7 +1295,9 @@ public class squad_coordinator extends script.base_script
         // The first valid escort report owns the single squad-wide callout.
         // Later reports still participate in recovery, but do not repeat speech.
         chat.chat(actor, squad_member.FORMATION_SPEECH);
-        squad_monitor.event(self, "formationHold", "role=" + role + " gap=" + squad_monitor.tenth(escortSlotDistance(self, actor, role)));
+        squad_monitor.event(self, "formationHold", "role=" + role + " gap=" + squad_monitor.tenth(escortSlotDistance(self, actor, role))
+                + " lag=" + squad_monitor.tenth(squad_member.formationSeparation(leader, actor, offset.x, offset.z))
+                + " limit=" + squad_member.formationAlertDistance(self, offset.z));
         sendCommand(self, leader, squad_state.ROLE_LEADER, "formationHold");
     }
 
@@ -1631,9 +1642,12 @@ public class squad_coordinator extends script.base_script
             float fraction = squared > 0 ? Math.max(0, Math.min(1,
                     ((at.x - a.x) * dx + (at.z - a.z) * dz) / squared)) : 0;
             float x = at.x - a.x - fraction * dx, z = at.z - a.z - fraction * dz;
-            if (x * x + z * z < best)
+            float error = (float)Math.sqrt(x * x + z * z);
+            // Search newest first. On retraced/overlapping laps, centimetres of
+            // sampling noise must not select a whole older lap as "lag".
+            if (error + 0.25f < best)
             {
-                best = x * x + z * z;
+                best = error;
                 result = along + (float)Math.sqrt(squared) * fraction;
             }
             along += (float)Math.sqrt(squared);
@@ -1675,7 +1689,8 @@ public class squad_coordinator extends script.base_script
         {
             return null; // Ahead: let the leader open the gap, do not turn around.
         }
-        // Moving followers use one-metre look-ahead, not an ideal-slot shortcut.
+        // Three-metre moving look-ahead lets full-walk escorts gain on the guide
+        // between one-second checks; a one-metre goal imposed a 1 m/s ceiling.
         // Held followers below advance only past goals within recovery tolerance.
         float targetBack = Math.max(back - GUIDE_LOOK_AHEAD, projected - GUIDE_LOOK_AHEAD);
         if (held)
@@ -1702,8 +1717,8 @@ public class squad_coordinator extends script.base_script
             for (int i = 0; i < GUIDE_TRAIL_POINTS && goal != null && Math.abs(targetBack - back) > 0.001f
                     && squad_member.groundFormationDistance(at, goal) <= squad_member.FORMATION_RECOVER_DISTANCE; i++)
             {
-                targetBack = targetBack > back ? Math.max(back, targetBack - GUIDE_LOOK_AHEAD)
-                        : Math.min(back, targetBack + GUIDE_LOOK_AHEAD);
+                targetBack = targetBack > back ? Math.max(back, targetBack - GUIDE_HOLD_STEP)
+                        : Math.min(back, targetBack + GUIDE_HOLD_STEP);
                 goal = trailSlot(trail, targetBack, side);
             }
             utils.setScriptVar(escort, GUIDE_HOLD_STAMP, stamp);

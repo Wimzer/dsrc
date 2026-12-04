@@ -1077,8 +1077,8 @@ public class squad_member extends script.base_script
             utils.removeScriptVar(self, SCRIPTVAR_TRAIL);
             utils.removeScriptVar(self, SCRIPTVAR_TRAIL_OFFSET);
         }
-        float distance = formationGap(leader, self, offsetX, offsetZ);
-        boolean inSlot = distance <= FORMATION_RECOVER_DISTANCE;
+        float distance = formationSeparation(leader, self, offsetX, offsetZ);
+        boolean inSlot = distance <= formationRecoverDistance(coordinator, offsetZ);
         boolean wasInSlot = utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_IN_SLOT) != 0;
         boolean wasAlerted = utils.hasScriptVar(self, SCRIPTVAR_FORMATION_ALERTED);
         utils.setScriptVar(self, SCRIPTVAR_FORMATION_IN_SLOT, inSlot ? 1 : 0);
@@ -1101,7 +1101,7 @@ public class squad_member extends script.base_script
                 notifyFormationCoordinator(self, "formationRecovered", sequence, episode, 0);
             }
         }
-        else if (distance > FORMATION_ALERT_DISTANCE)
+        else if (distance > formationAlertDistance(coordinator, offsetZ))
         {
             int now = getGameTime();
             if (!utils.hasScriptVar(self, SCRIPTVAR_FORMATION_FAR_SINCE))
@@ -1254,6 +1254,38 @@ public class squad_member extends script.base_script
         return sameSpace(position, desired) ? groundFormationDistance(position, desired) : Float.MAX_VALUE;
     }
 
+    public static float formationAlertDistance(obj_id coordinator, float offsetZ) throws InterruptedException
+    {
+        // Trail rows may stretch by their nominal spacing before stopping the
+        // guide: 8.5m excess for the front pair, 17m for the rear pair.
+        return squad_coordinator.usesGuideTrail(coordinator) ? Math.max(6.0f, -offsetZ) : FORMATION_ALERT_DISTANCE;
+    }
+
+    public static float formationRecoverDistance(obj_id coordinator, float offsetZ) throws InterruptedException
+    {
+        return squad_coordinator.usesGuideTrail(coordinator) ? Math.max(3.0f, -offsetZ * 0.5f) : FORMATION_RECOVER_DISTANCE;
+    }
+
+    public static float formationSeparation(obj_id leader, obj_id escort, float offsetX, float offsetZ) throws InterruptedException
+    {
+        obj_id coordinator = getObjIdObjVar(escort, OBJVAR_COORDINATOR);
+        if (!squad_coordinator.usesGuideTrail(coordinator))
+        {
+            return formationGap(leader, escort, offsetX, offsetZ);
+        }
+        location at = getLocation(escort);
+        location[] trail = squad_coordinator.recordFormationTrail(coordinator, leader);
+        if (trail == null || !sameSpace(at, getLocation(leader)))
+        {
+            return Float.MAX_VALUE;
+        }
+        // Column precedent: positive phase lag or cross-track error, not distance
+        // to a rigid ideal point. Being ahead on an inside bend is not separation.
+        float back = squad_coordinator.trailProjection(trail, at);
+        location onRail = squad_coordinator.trailSlot(trail, back, offsetX);
+        return onRail == null ? Float.MAX_VALUE : Math.max(Math.max(0, back + offsetZ), groundFormationDistance(at, onRail));
+    }
+
     public static void steerGuideTrail(obj_id actor, obj_id coordinator, obj_id leader, float side, float rear) throws InterruptedException
     {
         location target = squad_coordinator.guideTrailGoal(coordinator, leader, actor, -rear, side);
@@ -1343,7 +1375,7 @@ public class squad_member extends script.base_script
             {
                 return false;
             }
-            if (formationGap(leader, escort, offset.x, offset.z) > FORMATION_RECOVER_DISTANCE)
+            if (formationSeparation(leader, escort, offset.x, offset.z) > formationRecoverDistance(coordinator, offset.z))
             {
                 return false;
             }
