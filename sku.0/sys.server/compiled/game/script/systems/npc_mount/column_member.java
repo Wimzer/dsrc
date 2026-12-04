@@ -15,6 +15,7 @@ public class column_member extends script.base_script
     public static final String BASE_PERCENT = PREFIX + "basePercent";
     public static final String WRITTEN_PERCENT = PREFIX + "writtenPercent";
     public static final String EVENT = "columnEvent";
+    public static final String GOAL = PREFIX + "worldGoal";
 
     public column_member()
     {
@@ -120,6 +121,7 @@ public class column_member extends script.base_script
 
     public int OnMovePathNotFound(obj_id self) throws InterruptedException
     {
+        utils.removeScriptVar(self, GOAL);
         signal(self, "pathFailed");
         return SCRIPT_CONTINUE;
     }
@@ -151,13 +153,11 @@ public class column_member extends script.base_script
         {
             return SCRIPT_CONTINUE;
         }
-        obj_id predecessor = p.getObjId("predecessor");
-        int previous = p.getInt("previous");
-        if (!managed(predecessor) || isDead(predecessor)
-                || getObjIdObjVar(predecessor, OWNER) != owner
-                || getIntObjVar(predecessor, GENERATION) != p.getInt("generation")
-                || getIntObjVar(predecessor, INDEX) != previous || previous >= index
-                || (getIntObjVar(owner, column_coordinator.DEAD) & (1 << previous)) != 0)
+        obj_id guide = p.getObjId("guide");
+        if (!managed(guide) || isDead(guide)
+                || getObjIdObjVar(guide, OWNER) != owner
+                || getIntObjVar(guide, GENERATION) != p.getInt("generation")
+                || getIntObjVar(guide, INDEX) != getIntObjVar(owner, column_coordinator.GUIDE))
         {
             return SCRIPT_CONTINUE;
         }
@@ -166,29 +166,35 @@ public class column_member extends script.base_script
         {
             resumeMovement(self);
         }
-        // The native distance-band overload randomizes a surface distance and
-        // adds collision radii. Our table specifies a centre-to-centre offset,
-        // so use the precise offset overload even while history warms up.
-        if (utils.getObjIdScriptVar(self, PREFIX + "predecessor") != predecessor
-                || aiGetMovementState(self) != MOVEMENT_FOLLOW)
-        {
-            location offset = new location();
-            offset.z = -p.getFloat("gap");
-            if (!follow(self, predecessor, offset))
-            {
-                return SCRIPT_CONTINUE;
-            }
-            utils.setScriptVar(self, PREFIX + "predecessor", predecessor);
-            utils.removeScriptVar(self, squad_member.SCRIPTVAR_TRAIL_OFFSET);
-        }
         location target = p.getLocation("target");
-        if (target == null)
+        if (!squad_member.sameSpace(getLocation(self), target) || isIdValid(target.cell))
         {
-            target = squad_member.formationSlot(predecessor, 0.0f, -p.getFloat("gap"));
+            return SCRIPT_CONTINUE;
         }
-        if (target != null)
+        // World goals never rotate with a predecessor's heading. The coordinator
+        // owns one guide trail, cumulative spacing and the single refresh cadence.
+        if (p.getInt("ahead") != 0)
         {
-            squad_member.steerToTrail(self, predecessor, target);
+            // Let the guide open the gap rather than turn a calm member around
+            // to chase a goal which has temporarily fallen behind it.
+            stop(self);
+            restorePace(self);
+            utils.removeScriptVar(self, GOAL);
+            return SCRIPT_CONTINUE;
+        }
+        if (p.getInt("held") != 0 && squad_member.groundFormationDistance(getLocation(self), target) < 0.5f)
+        {
+            stop(self);
+            utils.removeScriptVar(self, GOAL);
+            return SCRIPT_CONTINUE;
+        }
+        column_coordinator.capWalk(self, p.getFloat("speed"));
+        location last = utils.getLocationScriptVar(self, GOAL);
+        if (last == null || aiGetMovementState(self) != MOVEMENT_MOVE
+                || squad_member.groundFormationDistance(last, target) >= 1.0f)
+        {
+            pathTo(self, target);
+            utils.setScriptVar(self, GOAL, new location(target));
         }
         return SCRIPT_CONTINUE;
     }

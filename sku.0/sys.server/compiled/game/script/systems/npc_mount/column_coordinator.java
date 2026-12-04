@@ -35,6 +35,10 @@ public class column_coordinator extends script.base_script
     public static final int WAITING = 0, ASSEMBLING = 1, MARCHING = 2, COMBAT = 3;
     public static final int RESPAWN_SECONDS = 900;
     public static final int HOLD_SECONDS = 45;
+    public static final String SHARED_TRAIL = PREFIX + "guideTrail";
+    public static final String TRAIL_GUIDE = PREFIX + "trailGuide";
+    public static final int GUIDE_TRAIL_POINTS = 512;
+    public static final float LOOK_AHEAD = 12.0f;
     // Excess separation beyond each link's nominal centre gap, not unsigned
     // distance from its trail slot. Run 39's harmless residuals reached 5.8 m.
     public static final float HOLD_GAP = 12.0f, RECOVER_GAP = 6.0f;
@@ -340,20 +344,6 @@ public class column_coordinator extends script.base_script
                 attachScript(mount, mounted_sandtrooper.SCRIPT_MOUNT_CANDIDATE);
                 attachScript(actor, "systems.npc_mount.mounted_sandtrooper");
             }
-            // Seed only the known authored initial formation. Runtime steering
-            // records actual predecessor motion and resets history after a jump.
-            if (index > 0)
-            {
-                float back = gap(rows[index - 1], rows[index]);
-                location[] seed = new location[(int)Math.ceil(back) + 2];
-                float predecessorDistance = distance - back;
-                for (int k = 0; k < seed.length; k++)
-                {
-                    seed[k] = behind(route, predecessorDistance + back * (seed.length - 1 - k) / (seed.length - 1));
-                }
-                utils.setScriptVar(actor, squad_member.SCRIPTVAR_TRAIL, seed);
-                utils.setScriptVar(actor, column_member.PREFIX + "trailPredecessor", actors[index - 1]);
-            }
         }
         utils.setScriptVar(self, PREFIX + "setupDeadline", getGameTime() + 30);
         utils.removeScriptVar(self, PREFIX + "holdSince");
@@ -365,6 +355,8 @@ public class column_coordinator extends script.base_script
         utils.removeScriptVar(self, PREFIX + "progress");
         utils.setScriptVar(self, PREFIX + "tailGap", 0.0f);
         utils.removeScriptVar(self, PREFIX + "gapDetails");
+        utils.removeScriptVar(self, SHARED_TRAIL);
+        utils.removeScriptVar(self, TRAIL_GUIDE);
         squad_monitor.event(self, respawn ? "columnRespawn" : "columnSpawned",
                 "members=30 riders=6 generation=" + generation);
     }
@@ -402,9 +394,14 @@ public class column_coordinator extends script.base_script
         }
         else if ("combatEntered".equals(event))
         {
+            boolean entering = getIntObjVar(self, STATE) != COMBAT;
             setObjVar(self, EPOCH, getIntObjVar(self, EPOCH) + 1);
             setObjVar(self, STATE, COMBAT);
             holdGuide(self);
+            if (entering)
+            {
+                pauseFollowers(self);
+            }
         }
         else if ("pathFailed".equals(event) && p.getInt("index") == getIntObjVar(self, GUIDE))
         {
@@ -544,6 +541,11 @@ public class column_coordinator extends script.base_script
 
     public void capGuide(obj_id guide, float slowest) throws InterruptedException
     {
+        capWalk(guide, COLUMN_PACE * slowest);
+    }
+
+    public static void capWalk(obj_id guide, float desiredSpeed) throws InterruptedException
+    {
         float current = getMovementPercent(guide);
         float baseline = hasObjVar(guide, column_member.BASE_PERCENT)
                 ? getFloatObjVar(guide, column_member.BASE_PERCENT) : current;
@@ -553,17 +555,172 @@ public class column_coordinator extends script.base_script
             baseline = current; // A stock effect changed the percent; do not erase it.
         }
         float speed = current > 0 ? getWalkSpeed(guide) * baseline / current : 0;
-        if (!(speed > 0) || !(slowest > 0))
+        if (!(speed > 0) || !(desiredSpeed > 0))
         {
             return;
         }
-        // Column-only pace (user, 2026-12-03): 65% of the slowest member, below the squads' 75%,
-        // so banthas have headroom to close gaps after turns.
-        float percent = baseline * Math.min(1.0f, COLUMN_PACE * slowest / speed);
+        float percent = baseline * Math.min(1.0f, desiredSpeed / speed);
         // Persist only this reversible modifier, so reload cannot compound it.
         setObjVar(guide, column_member.BASE_PERCENT, baseline);
         setObjVar(guide, column_member.WRITTEN_PERCENT, percent);
         setMovementPercent(guide, percent);
+    }
+
+    public void pauseFollowers(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = members(self);
+        int guide = getIntObjVar(self, GUIDE);
+        for (int i = 0; i < actors.length; i++)
+        {
+            if (i != guide && living(actors[i]) && !ai_lib.isInCombat(actors[i]) && !aiIsTethered(actors[i]))
+            {
+                if (hasSuspendedMovement(actors[i]))
+                {
+                    resumeMovement(actors[i]);
+                }
+                stop(actors[i]);
+                column_member.restorePace(actors[i]);
+                utils.removeScriptVar(actors[i], column_member.GOAL);
+            }
+        }
+    }
+
+    // Rotate the approved route at the guide's current projected segment.
+    // Only near the approved corridor may the front members' look-ahead extend
+    // beyond recorded history. There is no unbounded heading extrapolation.
+    public location[] guideRoute(obj_id self, obj_id guide) throws InterruptedException
+    {
+        location[] route = utils.getLocationArrayScriptVar(self, ROUTE);
+        location here = getLocation(guide);
+        int segment = -1;
+        float best = Float.MAX_VALUE;
+        for (int i = 0; i < route.length; i++)
+        {
+            location a = route[i], b = route[(i + 1) % route.length];
+            float dx = b.x - a.x, dz = b.z - a.z, squared = dx * dx + dz * dz;
+            float f = squared > 0 ? Math.max(0, Math.min(1, ((here.x - a.x) * dx + (here.z - a.z) * dz) / squared)) : 0;
+            float x = here.x - a.x - f * dx, z = here.z - a.z - f * dz;
+            float distance = x * x + z * z;
+            if (distance < best)
+            {
+                best = distance;
+                segment = i;
+            }
+        }
+        if (segment < 0 || best > 49.0f)
+        {
+            return null;
+        }
+        location[] result = new location[route.length + 1];
+        result[0] = new location(here);
+        for (int i = 1; i < result.length; i++)
+        {
+            result[i] = new location(route[(segment + i) % route.length]);
+        }
+        return result;
+    }
+
+    public location[] recordGuideTrail(obj_id self, obj_id guide, location[] forward) throws InterruptedException
+    {
+        location here = getLocation(guide);
+        location[] trail = utils.getLocationArrayScriptVar(self, SHARED_TRAIL);
+        location last = trail != null && trail.length > 0 ? trail[trail.length - 1] : null;
+        if (utils.getObjIdScriptVar(self, TRAIL_GUIDE) != guide || last == null
+                || !squad_member.sameSpace(last, here) || squad_member.groundFormationDistance(last, here) > 15)
+        {
+            // Initial/reloaded/rebased history uses the approved path near the
+            // guide, never a return to spawn and never a teleport.
+            trail = forward == null ? new location[]{new location(here)} : new location[GUIDE_TRAIL_POINTS];
+            if (forward != null)
+            {
+                for (int i = 0; i < trail.length; i++)
+                {
+                    trail[i] = behind(forward, trail.length - 1 - i);
+                }
+            }
+            utils.setScriptVar(self, TRAIL_GUIDE, guide);
+        }
+        else
+        {
+            float distance = squad_member.groundFormationDistance(last, here);
+            if (distance >= 1)
+            {
+                int count = (int)Math.ceil(distance);
+                int keep = Math.min(trail.length, GUIDE_TRAIL_POINTS - count);
+                location[] grown = new location[keep + count];
+                System.arraycopy(trail, trail.length - keep, grown, 0, keep);
+                for (int i = 1; i <= count; i++)
+                {
+                    location point = new location(here);
+                    point.x = last.x + (here.x - last.x) * i / count;
+                    point.z = last.z + (here.z - last.z) * i / count;
+                    grown[keep + i - 1] = point;
+                }
+                trail = grown;
+            }
+        }
+        utils.setScriptVar(self, SHARED_TRAIL, trail);
+        return trail;
+    }
+
+    public location guideTrailPoint(location[] trail, location[] forward, float back) throws InterruptedException
+    {
+        location previous = trail[trail.length - 1];
+        if (back < 0)
+        {
+            if (forward == null)
+            {
+                return new location(previous);
+            }
+            float distance = -back;
+            for (int i = 1; i < forward.length; i++)
+            {
+                float step = squad_member.groundFormationDistance(previous, forward[i]);
+                if (step >= distance && step > 0)
+                {
+                    location result = new location(previous);
+                    result.x += (forward[i].x - previous.x) * distance / step;
+                    result.z += (forward[i].z - previous.z) * distance / step;
+                    return result;
+                }
+                distance -= step;
+                previous = forward[i];
+            }
+            return null;
+        }
+        for (int i = trail.length - 2; i >= 0; i--)
+        {
+            float step = squad_member.groundFormationDistance(previous, trail[i]);
+            if (step >= back && step > 0)
+            {
+                location result = new location(previous);
+                result.x += (trail[i].x - previous.x) * back / step;
+                result.z += (trail[i].z - previous.z) * back / step;
+                return result;
+            }
+            back -= step;
+            previous = trail[i];
+        }
+        return null;
+    }
+
+    public float[] guideTrailProjection(location[] trail, location at) throws InterruptedException
+    {
+        float along = 0, best = Float.MAX_VALUE, result = 0;
+        for (int i = trail.length - 1; i > 0; i--)
+        {
+            location a = trail[i], b = trail[i - 1];
+            float dx = b.x - a.x, dz = b.z - a.z, squared = dx * dx + dz * dz;
+            float f = squared > 0 ? Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.z - a.z) * dz) / squared)) : 0;
+            float x = at.x - a.x - f * dx, z = at.z - a.z - f * dz;
+            if (x * x + z * z < best)
+            {
+                best = x * x + z * z;
+                result = along + (float)Math.sqrt(squared) * f;
+            }
+            along += (float)Math.sqrt(squared);
+        }
+        return new float[]{result, (float)Math.sqrt(best)};
     }
 
     public void marchGuide(obj_id self, obj_id guide) throws InterruptedException
@@ -766,6 +923,7 @@ public class column_coordinator extends script.base_script
             if (getIntObjVar(self, STATE) != COMBAT)
             {
                 setObjVar(self, EPOCH, getIntObjVar(self, EPOCH) + 1);
+                pauseFollowers(self);
             }
             setObjVar(self, STATE, COMBAT);
             holdGuide(self);
@@ -790,7 +948,13 @@ public class column_coordinator extends script.base_script
             utils.setScriptVar(self, PREFIX + "holdSince", getGameTime());
         }
         setObjVar(self, STATE, MARCHING);
+        location[] forward = guideRoute(self, guide);
+        location[] trail = recordGuideTrail(self, guide, forward);
+        location[] ideals = new location[COUNT];
+        float[] backs = new float[COUNT], lags = new float[COUNT];
+        float cruise = COLUMN_PACE * slowest;
         float worst = 0, tailGap = 0, worstLag = 0, tailLag = 0, worstNominal = 0;
+        float back = 0;
         int worstIndex = -1, lagIndex = -1;
         String worstRole = "none", lagRole = "none";
         int previous = guideIndex;
@@ -801,48 +965,38 @@ public class column_coordinator extends script.base_script
                 continue;
             }
             float desired = gap(rows[previous], rows[index]);
-            if (utils.getObjIdScriptVar(actors[index], column_member.PREFIX + "trailPredecessor") != actors[previous])
+            back += desired;
+            backs[index] = back;
+            location target = guideTrailPoint(trail, forward, back);
+            ideals[index] = target;
+            if (target == null)
             {
-                utils.removeScriptVar(actors[index], squad_member.SCRIPTVAR_TRAIL);
-                utils.setScriptVar(actors[index], column_member.PREFIX + "trailPredecessor", actors[previous]);
+                previous = index;
+                continue;
             }
-            location target = squad_member.trailTarget(actors[index], actors[previous], desired);
-            float error = target == null ? Math.max(0, getDistance(getLocation(actors[index]), getLocation(actors[previous])) - desired)
-                    : squad_member.groundFormationDistance(getLocation(actors[index]), target);
-            // Reuse the squad's single-file lag contract: subtract the nominal
-            // spacing, measure horizontally, and do not stop the front because
-            // someone is too close/ahead of its slot. Steering still uses the
-            // actual trail point; keeping these two measurements distinct avoids
-            // a compression -> hold -> more compression feedback loop.
-            float lag = squad_member.formationGap(actors[previous], actors[index], 0.0f, -desired);
+            float error = squad_member.groundFormationDistance(getLocation(actors[index]), target);
+            // Every member measures phase against ONE guide trajectory. A
+            // predecessor's heading or lateral deviation cannot move this goal.
+            float[] projection = guideTrailProjection(trail, getLocation(actors[index]));
+            float phase = projection[0] - back;
+            float lag = Math.max(Math.max(0, phase), projection[1]);
+            lags[index] = phase;
             String role = dataTableGetString(COMPOSITION, rows[index], "role");
-            if (worstIndex < 0 || error > worst)
+            if (worstIndex < 0 || error > worst + 0.001f)
             {
                 worst = error;
                 worstIndex = index;
                 worstRole = role;
                 worstNominal = desired;
             }
-            if (lagIndex < 0 || lag > worstLag)
+            if (lagIndex < 0 || Math.max(0, lag) > worstLag + 0.001f)
             {
-                worstLag = lag;
+                worstLag = Math.max(0, lag);
                 lagIndex = index;
                 lagRole = role;
             }
             tailGap = error;
-            tailLag = lag;
-            dictionary order = new dictionary();
-            order.put("owner", self);
-            order.put("generation", getIntObjVar(self, GENERATION));
-            order.put("epoch", getIntObjVar(self, EPOCH));
-            order.put("previous", previous);
-            order.put("predecessor", actors[previous]);
-            order.put("gap", desired);
-            if (target != null)
-            {
-                order.put("target", target);
-            }
-            messageTo(actors[index], "columnOrder", order, 0.0f, false);
+            tailLag = Math.max(0, lag);
             previous = index;
         }
         utils.setScriptVar(self, PREFIX + "tailGap", tailGap);
@@ -850,7 +1004,9 @@ public class column_coordinator extends script.base_script
                 + " tailLag=" + squad_monitor.tenth(tailLag) + " worstGap=" + squad_monitor.tenth(worst)
                 + " worstIndex=" + worstIndex + " worstRole=" + worstRole
                 + " worstNominalGap=" + squad_monitor.tenth(worstNominal)
-                + " worstLag=" + squad_monitor.tenth(worstLag) + " lagIndex=" + lagIndex + " lagRole=" + lagRole);
+                + " worstLag=" + squad_monitor.tenth(worstLag) + " lagIndex=" + lagIndex + " lagRole=" + lagRole
+                + " trailMode=sharedGuide lagMode=phaseOrCrossTrack lookAhead=" + LOOK_AHEAD
+                + " worstTrailBack=" + (worstIndex >= 0 ? squad_monitor.tenth(backs[worstIndex]) : 0));
         int now = getGameTime();
         if (worstLag > HOLD_GAP && now >= utils.getIntScriptVar(self, PREFIX + "holdCooldown")
                 && !utils.hasScriptVar(self, PREFIX + "holdSince"))
@@ -876,6 +1032,32 @@ public class column_coordinator extends script.base_script
         {
             capGuide(guide, slowest);
             marchGuide(self, guide);
+        }
+        for (int index = guideIndex + 1; index < actors.length; index++)
+        {
+            if (ideals[index] == null)
+            {
+                continue;
+            }
+            boolean paused = held || !ready;
+            location goal = paused ? new location(ideals[index]) : guideTrailPoint(trail, forward, backs[index] - LOOK_AHEAD);
+            if (goal == null)
+            {
+                continue;
+            }
+            goal.y = getHeightAtLocation(goal.x, goal.z);
+            dictionary order = new dictionary();
+            order.put("owner", self);
+            order.put("generation", getIntObjVar(self, GENERATION));
+            order.put("epoch", getIntObjVar(self, EPOCH));
+            order.put("guide", guide);
+            order.put("target", goal);
+            // Match cruise near the correct phase; retained native walk-speed
+            // headroom is used only to close a real longitudinal gap.
+            order.put("speed", Math.max(0.1f, cruise + Math.max(-0.4f, Math.min(0.7f, lags[index] * 0.15f))));
+            order.put("held", paused ? 1 : 0);
+            order.put("ahead", lags[index] < -LOOK_AHEAD + 2.0f ? 1 : 0);
+            messageTo(actors[index], "columnOrder", order, 0.0f, false);
         }
         squad_monitor.event(self, "columnHeartbeat", "state=" + (held ? "holding" : "marching")
                 + " members=" + alive + " mounted=" + mounted + " " + gapDetails(self) + " gapSample=current "
