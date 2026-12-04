@@ -2300,7 +2300,7 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 1095657	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	549.921	3.779	1438.187	0.7071068	0	0.7071068	0		$|
 1095658	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	541.921	2.833	1435.187	0.7071068	0	0.7071068	0		$|
 1095659	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	541.921	2.835	1441.187	0.7071068	0	0.7071068	0		$|
-1095660	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	627.488	0.78	984.699	1	0	0	0	systems.npc_mount.column_coordinator	$|
+1095660	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	362.0	0.0	1414.0	1	0	0	0	systems.npc_mount.column_coordinator	$|
 -1	0	object/tangible/poi/spawnegg/jawa_spawnegg.iff	0	1422	5	1616	-0.700285	0	0.713864	0		pop|0|1|$|
 -2	0	object/path_waypoint/path_waypoint_jawa1.iff	0	1478	5	1643	1	0	0	0		$|
 -3	0	object/path_waypoint/path_waypoint_jawa2.iff	0	1441	5	1565	1	0	0	0		$|

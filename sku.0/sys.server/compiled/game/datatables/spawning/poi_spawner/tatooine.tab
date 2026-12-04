@@ -369,6 +369,6 @@ s	c	c	c	c	c	f	i	s	f	s	i[1]	i[1]
 1095657	2597.921	3.779	-4705.813	tatooine	0	180	1	cu_pa	0	systems.npc_mount.encounter_setup	1	0
 1095658	2589.921	2.833	-4708.813	tatooine	0	180	1	gcw_city_mos_eisley_rebel_trooper	0	systems.npc_mount.squad_member	1	0
 1095659	2589.921	2.835	-4702.813	tatooine	0	180	1	gcw_city_mos_eisley_rebel_trooper	0	systems.npc_mount.squad_member	1	0
-1095660	2675.488	0.78	-5159.301	tatooine	0	180	1	object/tangible/poi/base/poi_base.iff	0		1	0
+1095660	2410.0	0.0	-4730.0	tatooine	0	180	1	object/tangible/poi/base/poi_base.iff	0		1	0
 10890330						30	5	tusken_raider_zealot	5		0
 6717738	-2894.8	7.6	2056.2	tatooine	1261651		1	tatooine_wald_customer		conversation.tatooine_wald_customer	1
