@@ -353,22 +353,5 @@ s	c	c	c	c	c	f	i	s	f	s	i[1]	i[1]
 1095635	3804.85	180	-4485.41	tatooine	0	120	3	parry_stormtrooper_dewback	3		0
 1095636	3866.18	180	-4528.88	tatooine	0	120	5	imperial_corporal	5		0
 1095637	3883.15	180	-4530	tatooine	0	120	3	imperial_sergeant	5		0
-1095642	3420	5	-5120	tatooine	0	180	1	gcw_city_mos_eisley_mounted_sergeant	0	systems.npc_mount.squad_member,systems.npc_mount.encounter_setup	1	0
-1095643	3422	5	-5120	tatooine	0	180	1	dewback	0	systems.npc_mount.encounter_setup	1	0
-1095644	3414	5	-5123	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
-1095645	3414	5	-5117	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
-1095646	3755	20.1	-4980	tatooine	0	180	1	gcw_city_mos_eisley_mounted_sergeant	0	systems.npc_mount.squad_member,systems.npc_mount.encounter_setup	1	0
-1095647	3757	5	-4980	tatooine	0	180	1	dewback	0	systems.npc_mount.encounter_setup	1	0
-1095648	3749	21.2	-4983	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
-1095649	3749	17.8	-4977	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
-1095650	3362	4	-4753	tatooine	0	180	1	gcw_city_mos_eisley_mounted_sergeant	0	systems.npc_mount.squad_member,systems.npc_mount.encounter_setup	1	0
-1095651	3364	4	-4753	tatooine	0	180	1	dewback	0	systems.npc_mount.encounter_setup	1	0
-1095652	3356	4	-4756	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
-1095653	3356	4	-4750	tatooine	0	180	1	gcw_city_mos_eisley_trooper	0	systems.npc_mount.squad_member	1	0
-1095656	2595.921	3.4	-4705.813	tatooine	0	180	1	gcw_city_mos_eisley_rebel_sergeant	0	systems.npc_mount.encounter_setup,systems.npc_mount.squad_member	1	0
-1095657	2597.921	3.779	-4705.813	tatooine	0	180	1	cu_pa	0	systems.npc_mount.encounter_setup	1	0
-1095658	2589.921	2.833	-4708.813	tatooine	0	180	1	gcw_city_mos_eisley_rebel_trooper	0	systems.npc_mount.squad_member	1	0
-1095659	2589.921	2.835	-4702.813	tatooine	0	180	1	gcw_city_mos_eisley_rebel_trooper	0	systems.npc_mount.squad_member	1	0
-1095660	2410.0	0.0	-4730.0	tatooine	0	180	1	object/tangible/poi/base/poi_base.iff	0		1	0
 10890330						30	5	tusken_raider_zealot	5		0
 6717738	-2894.8	7.6	2056.2	tatooine	1261651		1	tatooine_wald_customer		conversation.tatooine_wald_customer	1

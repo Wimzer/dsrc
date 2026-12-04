@@ -1,7 +1,3 @@
 name	riderSpawner	mountSpawner	controlDeviceTemplate	patrolRoute
 s	s	s	s	s
-mos_eisley_outskirts	1095642	1095643	object/intangible/pet/dewback_hue.iff	
 mos_eisley_watch_test	bound	bound	object/intangible/pet/dewback_hue.iff	
-mos_eisley_east	1095646	1095647	object/intangible/pet/dewback_hue.iff	
-mos_eisley_north	1095650	1095651	object/intangible/pet/dewback_hue.iff	
-mos_eisley_rebel_cupa	1095656	1095657	object/intangible/pet/cu_pa_hue.iff	
