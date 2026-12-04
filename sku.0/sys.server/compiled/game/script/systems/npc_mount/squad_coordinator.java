@@ -28,6 +28,24 @@ public class squad_coordinator extends script.base_script
     public static final String OBJVAR_GENERATION = PREFIX + "generation";
     public static final String OBJVAR_STATE = PREFIX + "state";
     public static final String OBJVAR_MEMBERS = PREFIX + "members";
+    public static final String OBJVAR_MEMBER_COUNT = PREFIX + "memberCount";
+    // Four-escort sites select trail pairs through escortCount data. The absent/
+    // legacy three-member count keeps the original two-escort PoC contract.
+    public static final String SHARED_TRAIL = PREFIX + "guideTrail";
+    public static final String TRAIL_STAMP = PREFIX + "guideTrailStamp";
+    public static final int GUIDE_TRAIL_POINTS = 512;
+    public static final float GUIDE_LOOK_AHEAD = 1.0f;
+
+    public static boolean usesGuideTrail(obj_id coordinator) throws InterruptedException
+    {
+        return isIdValid(coordinator) && exists(coordinator) && memberCount(coordinator) > 3;
+    }
+
+    public static int memberCount(obj_id coordinator) throws InterruptedException
+    {
+        int count = getIntObjVar(coordinator, OBJVAR_MEMBER_COUNT);
+        return count >= 1 && count <= squad_state.MAX_ROLE_COUNT ? count : squad_state.ROLE_COUNT;
+    }
     public static final String OBJVAR_READY_MASK = PREFIX + "readyMask";
     public static final String OBJVAR_COMBAT_MASK = PREFIX + "combatMask";
     public static final String OBJVAR_RECOVERY_MASK = PREFIX + "recoveryMask";
@@ -105,7 +123,10 @@ public class squad_coordinator extends script.base_script
             utils.setScriptVar(self, SCRIPTVAR_ACTIVE, 1);
             squad_monitor.event(self, "active", "epoch=" + epoch);
             squad_monitor.start(self);
-            squad_monitor.startCensus(self);
+            if (!hasObjVar(self, "npcMountPatrol.site"))
+            {
+                squad_monitor.startCensus(self);
+            }
         }
         reconcile(self);
         if (getBooleanObjVar(self, OBJVAR_CASUALTY)
@@ -352,9 +373,11 @@ public class squad_coordinator extends script.base_script
             String detail = "state=" + squad_monitor.stateName(state)
                     + " mode=" + (utils.getIntScriptVar(self, SCRIPTVAR_SECTION_FILE) != 0 ? "file" : "open")
                     + " hold=" + (formationHoldActive(self) ? 1 : 0)
-                    + " " + squad_monitor.where("leader", current[squad_state.ROLE_LEADER])
-                    + " " + squad_monitor.where("e1", current[squad_state.ROLE_ESCORT_1])
-                    + " " + squad_monitor.where("e2", current[squad_state.ROLE_ESCORT_2]);
+                    + " " + squad_monitor.where("leader", current[squad_state.ROLE_LEADER]);
+            for (int role = 1; role < current.length; role++)
+            {
+                detail += " " + squad_monitor.where("e" + role, current[role]);
+            }
             if (state == squad_state.ASSEMBLING)
             {
                 location assembly = getLocationObjVar(self, OBJVAR_ASSEMBLY);
@@ -365,7 +388,7 @@ public class squad_coordinator extends script.base_script
                         + " assembly=" + (assembly == null ? "none" : squad_monitor.tenth(assembly.x)
                         + "," + squad_monitor.tenth(assembly.y) + "," + squad_monitor.tenth(assembly.z));
             }
-            for (int role = squad_state.ROLE_ESCORT_1; role <= squad_state.ROLE_ESCORT_2; role++)
+            for (int role = 1; role < memberCount(self); role++)
             {
                 if (!squad_binding.soloProfile(self) && living(current[role]))
                 {
@@ -477,6 +500,17 @@ public class squad_coordinator extends script.base_script
         }
         if ("formationSectionCheck".equals(event))
         {
+            if (usesGuideTrail(self) && formationHoldActive(self) && allMembersCalm(self)
+                    && getIntObjVar(self, OBJVAR_STATE) == squad_state.PATROLLING
+                    && !getBooleanObjVar(self, OBJVAR_CASUALTY)
+                    && !guideTrailReady(self, members(self)[squad_state.ROLE_LEADER]))
+            {
+                // A jump/reload can invalidate a held trail. Reuse the saved
+                // native patrol to open fresh history; do not wait forever for
+                // slots which cannot exist while the leader remains suspended.
+                clearFormationHold(self);
+                restoreAfterFormationHold(self);
+            }
             refreshSectionFormation(self);
             return SCRIPT_CONTINUE;
         }
@@ -670,7 +704,7 @@ public class squad_coordinator extends script.base_script
     public void registerMember(obj_id self, obj_id actor) throws InterruptedException
     {
         int role = roleForActor(self, actor);
-        if (!squad_state.validRole(role) || !living(actor))
+        if (!roleEnabled(self, role) || !living(actor))
         {
             return;
         }
@@ -725,7 +759,7 @@ public class squad_coordinator extends script.base_script
     public void loseMember(obj_id self, int role, obj_id actor) throws InterruptedException
     {
         obj_id[] members = members(self);
-        if (!squad_state.validRole(role) || members[role] != actor)
+        if (!roleEnabled(self, role) || members[role] != actor)
         {
             return;
         }
@@ -817,7 +851,7 @@ public class squad_coordinator extends script.base_script
         removeObjVar(self, OBJVAR_INTERRUPTED_STATE);
         setMask(self, OBJVAR_ASSEMBLED_MASK, currentAssembledMask(self));
         obj_id[] members = members(self);
-        for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+        for (int role = 0; role < memberCount(self); role++)
         {
             if (memberMatchesRole(self, members[role], role))
             {
@@ -875,8 +909,7 @@ public class squad_coordinator extends script.base_script
         utils.setScriptVar(self, SCRIPTVAR_DEPART_INDEX, 0);
         utils.setScriptVar(self, SCRIPTVAR_PATROL_START, 0);
         sendDepartureAttempt(self, "initial");
-        sendMovementForRole(self, squad_state.ROLE_ESCORT_1, false);
-        sendMovementForRole(self, squad_state.ROLE_ESCORT_2, false);
+        sendEscorts(self, false);
     }
 
     public static boolean currentDepartureOrder(obj_id coordinator, obj_id actor, int attempt, int epoch, int generation) throws InterruptedException
@@ -889,7 +922,7 @@ public class squad_coordinator extends script.base_script
             return false;
         }
         obj_id[] roster = getObjIdArrayObjVar(coordinator, OBJVAR_MEMBERS);
-        return roster != null && roster.length == squad_state.ROLE_COUNT && roster[squad_state.ROLE_LEADER] == actor;
+        return roster != null && roster.length == memberCount(coordinator) && roster[squad_state.ROLE_LEADER] == actor;
     }
 
     public void sendDepartureAttempt(obj_id self, String reason) throws InterruptedException
@@ -987,14 +1020,21 @@ public class squad_coordinator extends script.base_script
     {
         refreshSectionFormation(self);
         sendMovementForRole(self, squad_state.ROLE_LEADER, resume);
-        sendMovementForRole(self, squad_state.ROLE_ESCORT_1, resume);
-        sendMovementForRole(self, squad_state.ROLE_ESCORT_2, resume);
+        sendEscorts(self, resume);
+    }
+
+    public void sendEscorts(obj_id self, boolean resume) throws InterruptedException
+    {
+        for (int role = 1; role < memberCount(self); role++)
+        {
+            sendMovementForRole(self, role, resume);
+        }
     }
 
     public void sendMovementForRole(obj_id self, int role, boolean resume) throws InterruptedException
     {
         obj_id[] current = members(self);
-        if (!squad_state.validRole(role) || !memberMatchesRole(self, current[role], role))
+        if (!squad_state.validRole(role) || role >= current.length || !memberMatchesRole(self, current[role], role))
         {
             return;
         }
@@ -1004,7 +1044,7 @@ public class squad_coordinator extends script.base_script
     public void sendAll(obj_id self, String command) throws InterruptedException
     {
         obj_id[] current = members(self);
-        for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+        for (int role = 0; role < memberCount(self); role++)
         {
             if (memberMatchesRole(self, current[role], role))
             {
@@ -1040,7 +1080,9 @@ public class squad_coordinator extends script.base_script
         order.put("offsetX", offset.x);
         order.put("offsetZ", offset.z);
         order.put("sectionRevision", utils.getIntScriptVar(self, SCRIPTVAR_SECTION_REVISION));
-        order.put("monitorFormation", "follow".equals(command) && getIntObjVar(self, OBJVAR_STATE) == squad_state.PATROLLING ? 1 : 0);
+        order.put("monitorFormation", "follow".equals(command)
+                && (getIntObjVar(self, OBJVAR_STATE) == squad_state.PATROLLING
+                || usesGuideTrail(self) && getIntObjVar(self, OBJVAR_STATE) == squad_state.DEPARTING) ? 1 : 0);
         order.put("formationHoldToken", formationHoldActive(self) ? utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN) : 0);
         messageTo(actor, "squadCommand", order, 0.0f, false);
     }
@@ -1052,7 +1094,7 @@ public class squad_coordinator extends script.base_script
         int combat = mask(self, OBJVAR_COMBAT_MASK);
         int recovery = mask(self, OBJVAR_RECOVERY_MASK);
         boolean missingAfterDeparture = false;
-        for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+        for (int role = 0; role < memberCount(self); role++)
         {
             if (!roleEnabled(self, role))
             {
@@ -1110,8 +1152,7 @@ public class squad_coordinator extends script.base_script
             if (formationHoldActive(self))
             {
                 sendCommand(self, members(self)[squad_state.ROLE_LEADER], squad_state.ROLE_LEADER, "formationHold");
-                sendMovementForRole(self, squad_state.ROLE_ESCORT_1, true);
-                sendMovementForRole(self, squad_state.ROLE_ESCORT_2, true);
+                sendEscorts(self, true);
             }
             else
             {
@@ -1121,13 +1162,12 @@ public class squad_coordinator extends script.base_script
         else if (state == squad_state.DEPARTING)
         {
             sendDepartureAttempt(self, "recovery");
-            sendMovementForRole(self, squad_state.ROLE_ESCORT_1, false);
-            sendMovementForRole(self, squad_state.ROLE_ESCORT_2, false);
+            sendEscorts(self, false);
         }
         else if (state == squad_state.REGROUPING)
         {
             obj_id[] current = members(self);
-            for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+            for (int role = 0; role < memberCount(self); role++)
             {
                 if (memberMatchesRole(self, current[role], role))
                 {
@@ -1157,7 +1197,7 @@ public class squad_coordinator extends script.base_script
     public boolean allMembersCalm(obj_id self) throws InterruptedException
     {
         obj_id[] current = members(self);
-        for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+        for (int role = 0; role < memberCount(self); role++)
         {
             if (!roleEnabled(self, role))
             {
@@ -1191,7 +1231,7 @@ public class squad_coordinator extends script.base_script
         {
             int sequence = params.getInt("sequence");
             int episode = params.getInt("episode");
-            return (role == squad_state.ROLE_ESCORT_1 || role == squad_state.ROLE_ESCORT_2)
+            return role > 0 && role < memberCount(self)
                     && params.getInt("sectionRevision") == utils.getIntScriptVar(self, SCRIPTVAR_SECTION_REVISION)
                     && sequence > 0
                     && sequence == utils.getIntScriptVar(actor, squad_member.SCRIPTVAR_FORMATION_ACTIVE_SEQUENCE)
@@ -1212,13 +1252,14 @@ public class squad_coordinator extends script.base_script
             return;
         }
         if (getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING || getBooleanObjVar(self, OBJVAR_CASUALTY)
-                || occupiedMask(self) != squad_state.ALL_MEMBERS || !allMembersCalm(self)
+                || occupiedMask(self) != requiredMembers(self) || !allMembersCalm(self)
                 || escortSlotDistance(self, actor, role) <= squad_member.FORMATION_ALERT_DISTANCE)
         {
             return;
         }
         obj_id leader = members(self)[squad_state.ROLE_LEADER];
-        if (!memberMatchesRole(self, leader, squad_state.ROLE_LEADER))
+        if (!memberMatchesRole(self, leader, squad_state.ROLE_LEADER)
+                || usesGuideTrail(self) && !guideTrailReady(self, leader))
         {
             return;
         }
@@ -1246,7 +1287,7 @@ public class squad_coordinator extends script.base_script
         if (!formationHoldActive(self) || !utils.hasScriptVar(self, SCRIPTVAR_FORMATION_HELD)
                 || utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING)
                 || getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING
-                || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != squad_state.ALL_MEMBERS
+                || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != requiredMembers(self)
                 || !allMembersCalm(self))
         {
             return;
@@ -1435,7 +1476,7 @@ public class squad_coordinator extends script.base_script
     public void refreshSectionFormation(obj_id self) throws InterruptedException
     {
         if (squad_binding.soloProfile(self) || getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING
-                || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != squad_state.ALL_MEMBERS
+                || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != requiredMembers(self)
                 || !allMembersCalm(self) || utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING))
         {
             return;
@@ -1445,8 +1486,10 @@ public class squad_coordinator extends script.base_script
         boolean file = insideFormationSection(self, current[squad_state.ROLE_LEADER], wasFile);
         if (wasFile)
         {
-            file = file || insideFormationSection(self, current[squad_state.ROLE_ESCORT_1], true)
-                    || insideFormationSection(self, current[squad_state.ROLE_ESCORT_2], true);
+            for (int role = 1; role < current.length; role++)
+            {
+                file = file || insideFormationSection(self, current[role], true);
+            }
         }
         if (file == wasFile)
         {
@@ -1455,8 +1498,7 @@ public class squad_coordinator extends script.base_script
         utils.setScriptVar(self, SCRIPTVAR_SECTION_FILE, file ? 1 : 0);
         squad_monitor.event(self, "formationMode", "mode=" + (file ? "file" : "open"));
         advanceSectionRevision(self);
-        sendMovementForRole(self, squad_state.ROLE_ESCORT_1, false);
-        sendMovementForRole(self, squad_state.ROLE_ESCORT_2, false);
+        sendEscorts(self, false);
         if (formationHoldActive(self) && !utils.hasScriptVar(self, SCRIPTVAR_FORMATION_HELD))
         {
             // Refresh an in-flight hold acknowledgement after the mode revision.
@@ -1472,20 +1514,154 @@ public class squad_coordinator extends script.base_script
         if (utils.getIntScriptVar(coordinator, SCRIPTVAR_SECTION_FILE) != 0)
         {
             offset.x = 0.0f;
-            offset.z = -rear - (role == squad_state.ROLE_ESCORT_2 ? 2.0f * lateral : 0.0f);
+            offset.z = -rear - (role - 1) * 2.0f * lateral;
         }
         else
         {
-            offset.x = role == squad_state.ROLE_ESCORT_1 ? -lateral : lateral;
-            offset.z = -rear;
+            int pair = (role + 1) / 2;
+            offset.x = (role % 2 == 1 ? -lateral : lateral) * (usesGuideTrail(coordinator) ? 1 : pair);
+            float rowSpacing = hasObjVar(coordinator, PREFIX + "rowSpacing")
+                    ? getFloatObjVar(coordinator, PREFIX + "rowSpacing") : rear;
+            offset.z = -rear - (pair - 1) * rowSpacing;
         }
         return offset;
     }
 
+    // Column guide-trail precedent: one oldest-first history, cumulative X/Z
+    // arclength and bounded constant look-ahead. This owner uses its existing
+    // versioned one-second formation checks, not a new heartbeat or native follow.
+    public static location[] recordFormationTrail(obj_id coordinator, obj_id leader) throws InterruptedException
+    {
+        location here = getLocation(leader);
+        if (!usesGuideTrail(coordinator) || here == null || isIdValid(here.cell))
+        {
+            return null;
+        }
+        String stamp = leader + ":" + getIntObjVar(coordinator, OBJVAR_EPOCH)
+                + ":" + getIntObjVar(coordinator, OBJVAR_GENERATION);
+        location[] trail = utils.getLocationArrayScriptVar(coordinator, SHARED_TRAIL);
+        location last = trail != null && trail.length > 0 ? trail[trail.length - 1] : null;
+        if (!stamp.equals(utils.getStringScriptVar(coordinator, TRAIL_STAMP)) || last == null
+                || !squad_member.sameSpace(last, here) || squad_member.groundFormationDistance(last, here) > 15.0f)
+        {
+            trail = new location[]{new location(here)};
+            utils.setScriptVar(coordinator, TRAIL_STAMP, stamp);
+        }
+        else if (squad_member.groundFormationDistance(last, here) >= 1.0f)
+        {
+            float distance = squad_member.groundFormationDistance(last, here);
+            int count = (int)Math.ceil(distance);
+            int keep = Math.min(trail.length, GUIDE_TRAIL_POINTS - count);
+            location[] grown = new location[keep + count];
+            System.arraycopy(trail, trail.length - keep, grown, 0, keep);
+            for (int i = 1; i <= count; i++)
+            {
+                location point = new location(here);
+                point.x = last.x + (here.x - last.x) * i / count;
+                point.z = last.z + (here.z - last.z) * i / count;
+                grown[keep + i - 1] = point;
+            }
+            trail = grown;
+        }
+        utils.setScriptVar(coordinator, SHARED_TRAIL, trail);
+        return trail;
+    }
+
+    public static location trailSlot(location[] trail, float back, float side) throws InterruptedException
+    {
+        if (trail == null || trail.length < 2 || back < 0.0f)
+        {
+            return null;
+        }
+        location previous = trail[trail.length - 1];
+        for (int i = trail.length - 2; i >= 0; i--)
+        {
+            location older = trail[i];
+            float step = squad_member.groundFormationDistance(previous, older);
+            if (step > 0.0001f && step >= back)
+            {
+                location result = new location(previous);
+                result.x += (older.x - previous.x) * back / step + (previous.z - older.z) * side / step;
+                result.z += (older.z - previous.z) * back / step - (previous.x - older.x) * side / step;
+                result.y = getHeightAtLocation(result.x, result.z);
+                return result;
+            }
+            back -= step;
+            previous = older;
+        }
+        return null;
+    }
+
+    public static float trailProjection(location[] trail, location at)
+    {
+        float along = 0.0f, best = Float.MAX_VALUE, result = 0.0f;
+        for (int i = trail.length - 1; i > 0; i--)
+        {
+            location a = trail[i], b = trail[i - 1];
+            float dx = b.x - a.x, dz = b.z - a.z, squared = dx * dx + dz * dz;
+            float fraction = squared > 0 ? Math.max(0, Math.min(1,
+                    ((at.x - a.x) * dx + (at.z - a.z) * dz) / squared)) : 0;
+            float x = at.x - a.x - fraction * dx, z = at.z - a.z - fraction * dz;
+            if (x * x + z * z < best)
+            {
+                best = x * x + z * z;
+                result = along + (float)Math.sqrt(squared) * fraction;
+            }
+            along += (float)Math.sqrt(squared);
+        }
+        return result;
+    }
+
+    public static location guideTrailSlot(obj_id coordinator, obj_id leader, float back, float side) throws InterruptedException
+    {
+        return trailSlot(recordFormationTrail(coordinator, leader), back, side);
+    }
+
+    public static boolean guideTrailReady(obj_id coordinator, obj_id leader) throws InterruptedException
+    {
+        location[] trail = recordFormationTrail(coordinator, leader);
+        for (int role = 1; role < memberCount(coordinator); role++)
+        {
+            location offset = formationOffset(coordinator, role);
+            if (trailSlot(trail, -offset.z, offset.x) == null)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static location guideTrailGoal(obj_id coordinator, obj_id leader, obj_id escort, float back, float side) throws InterruptedException
+    {
+        location[] trail = recordFormationTrail(coordinator, leader);
+        location at = getLocation(escort);
+        if (trailSlot(trail, back, side) == null || !squad_member.sameSpace(at, getLocation(leader)))
+        {
+            return null; // Warm-up after departure/reload/jump: let real history open.
+        }
+        float projected = trailProjection(trail, at);
+        boolean held = utils.getIntScriptVar(coordinator, SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0;
+        if (!held && projected < back - GUIDE_LOOK_AHEAD)
+        {
+            return null; // Ahead: let the leader open the gap, do not turn around.
+        }
+        // Unlike an unbounded ideal-target shortcut, even a lagging member gets
+        // only the next metre of its trail. No long chord across an earlier bend.
+        float targetBack = held
+                ? (projected > back ? Math.max(back, projected - GUIDE_LOOK_AHEAD) : Math.min(back, projected + GUIDE_LOOK_AHEAD))
+                : Math.max(back - GUIDE_LOOK_AHEAD, projected - GUIDE_LOOK_AHEAD);
+        return trailSlot(trail, targetBack, side);
+    }
+
     public int roleForActor(obj_id self, obj_id actor) throws InterruptedException
     {
+        if (hasObjVar(actor, squad_binding.SITE_OWNER))
+        {
+            return squad_binding.siteMember(actor) && getObjIdObjVar(actor, squad_binding.SITE_OWNER) == self
+                    ? getIntObjVar(actor, squad_member.OBJVAR_ROLE) : squad_state.ROLE_INVALID;
+        }
         int found = squad_state.ROLE_INVALID;
-        for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+        for (int role = 0; role < memberCount(self); role++)
         {
             if (mounted_sandtrooper.isFromSpawner(actor, spawnerForRole(self, role)))
             {
@@ -1502,7 +1678,7 @@ public class squad_coordinator extends script.base_script
     public int roleOfMember(obj_id self, obj_id actor) throws InterruptedException
     {
         obj_id[] current = members(self);
-        for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+        for (int role = 0; role < memberCount(self); role++)
         {
             if (current[role] == actor)
             {
@@ -1514,17 +1690,22 @@ public class squad_coordinator extends script.base_script
 
     public boolean memberMatchesRole(obj_id self, obj_id actor, int role) throws InterruptedException
     {
-        return roleEnabled(self, role) && living(actor) && mounted_sandtrooper.isFromSpawner(actor, spawnerForRole(self, role));
+        return roleEnabled(self, role) && living(actor)
+                && (!hasObjVar(self, "npcMountPatrol.site") || (squad_binding.siteMember(actor)
+                    && getObjIdObjVar(actor, squad_binding.SITE_OWNER) == self
+                    && getIntObjVar(actor, squad_member.OBJVAR_ROLE) == role))
+                && mounted_sandtrooper.isFromSpawner(actor, spawnerForRole(self, role));
     }
 
     public boolean roleEnabled(obj_id self, int role) throws InterruptedException
     {
-        return squad_state.validRole(role) && (role == squad_state.ROLE_LEADER || !squad_binding.soloProfile(self));
+        return squad_state.validRole(role) && role < memberCount(self)
+                && (role == squad_state.ROLE_LEADER || !squad_binding.soloProfile(self));
     }
 
     public int requiredMembers(obj_id self) throws InterruptedException
     {
-        return squad_binding.soloProfile(self) ? squad_state.bit(squad_state.ROLE_LEADER) : squad_state.ALL_MEMBERS;
+        return squad_binding.soloProfile(self) ? squad_state.bit(squad_state.ROLE_LEADER) : (1 << memberCount(self)) - 1;
     }
 
     public String spawnerForRole(obj_id self, int role) throws InterruptedException
@@ -1533,13 +1714,9 @@ public class squad_coordinator extends script.base_script
         {
             return getStringObjVar(self, OBJVAR_LEADER_SPAWNER);
         }
-        if (role == squad_state.ROLE_ESCORT_1)
+        if (role > 0 && role < memberCount(self))
         {
-            return getStringObjVar(self, OBJVAR_ESCORT_1_SPAWNER);
-        }
-        if (role == squad_state.ROLE_ESCORT_2)
-        {
-            return getStringObjVar(self, OBJVAR_ESCORT_2_SPAWNER);
+            return getStringObjVar(self, PREFIX + "escort" + role + "Spawner");
         }
         return "";
     }
@@ -1547,17 +1724,17 @@ public class squad_coordinator extends script.base_script
     public obj_id[] members(obj_id self) throws InterruptedException
     {
         obj_id[] current = hasObjVar(self, OBJVAR_MEMBERS) ? getObjIdArrayObjVar(self, OBJVAR_MEMBERS) : null;
-        if (current == null || current.length != squad_state.ROLE_COUNT)
+        if (current == null || current.length != memberCount(self))
         {
-            current = new obj_id[squad_state.ROLE_COUNT];
-            for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+            current = new obj_id[memberCount(self)];
+            for (int role = 0; role < memberCount(self); role++)
             {
                 current[role] = obj_id.NULL_ID;
             }
         }
         else
         {
-            for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+            for (int role = 0; role < memberCount(self); role++)
             {
                 if (current[role] == null)
                 {
@@ -1572,7 +1749,7 @@ public class squad_coordinator extends script.base_script
     {
         int occupied = 0;
         obj_id[] current = members(self);
-        for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+        for (int role = 0; role < memberCount(self); role++)
         {
             if (memberMatchesRole(self, current[role], role))
             {
@@ -1586,7 +1763,7 @@ public class squad_coordinator extends script.base_script
     {
         int assembled = 0;
         obj_id[] current = members(self);
-        for (int role = 0; role < squad_state.ROLE_COUNT; role++)
+        for (int role = 0; role < memberCount(self); role++)
         {
             if (memberMatchesRole(self, current[role], role) && isAssembled(self, current[role]))
             {
@@ -1611,7 +1788,7 @@ public class squad_coordinator extends script.base_script
 
     public void setMask(obj_id self, String key, int value) throws InterruptedException
     {
-        setObjVar(self, key, value & squad_state.ALL_MEMBERS);
+        setObjVar(self, key, value & requiredMembers(self));
     }
 
     public boolean departed(obj_id self) throws InterruptedException

@@ -28,8 +28,9 @@ public class mount_candidate extends auxiliary_support
             return;
         }
         setObjVar(self, mounted_sandtrooper.OBJVAR_SPAWNER, mounted_sandtrooper.getMountSpawner(self));
-        setHibernationDelay(self, squad_monitor.HIBERNATION_DELAY);
-        if (column_member.managed(getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER)))
+        squad_monitor.prepareMember(self);
+        obj_id owner = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
+        if (column_member.managed(owner) || squad_binding.siteMember(owner))
         {
             // Columns do not use encounter_setup, which covers the squad mounts.
             squad_monitor.applyPatrolView(self);

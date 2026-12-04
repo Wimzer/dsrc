@@ -10,6 +10,7 @@ public final class squad_state
     public static final int ROLE_ESCORT_1 = 1;
     public static final int ROLE_ESCORT_2 = 2;
     public static final int ROLE_COUNT = 3;
+    public static final int MAX_ROLE_COUNT = 9; // leader plus up to eight data-defined escorts
     public static final int ALL_MEMBERS = 0x07;
 
     public static final int ASSEMBLING = 0;
@@ -26,12 +27,12 @@ public final class squad_state
 
     public static int bit(int role)
     {
-        return role >= ROLE_LEADER && role < ROLE_COUNT ? (1 << role) : 0;
+        return role >= ROLE_LEADER && role < MAX_ROLE_COUNT ? (1 << role) : 0;
     }
 
     public static boolean validRole(int role)
     {
-        return role >= ROLE_LEADER && role < ROLE_COUNT;
+        return role >= ROLE_LEADER && role < MAX_ROLE_COUNT;
     }
 
     public static boolean complete(int mask)
@@ -71,7 +72,7 @@ public final class squad_state
 
     public static boolean recoveryComplete(int combatMask, int recoveryMask)
     {
-        return (combatMask & ALL_MEMBERS) == 0 && (recoveryMask & ALL_MEMBERS) == 0;
+        return combatMask == 0 && recoveryMask == 0;
     }
 
     public static boolean mayRestoreMovement(int state, int combatMask, int recoveryMask, boolean casualty)

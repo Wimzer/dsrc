@@ -12,6 +12,29 @@ public class squad_binding extends script.base_script
     public static final String NONE = "none";
     public static final String PREFIX = "npcMount.binding.";
     public static final String OBJVAR_PROFILE = PREFIX + "profile";
+    public static final String SITE_OWNER = "npcMountPatrol.owner";
+    public static final String SITE_ACTORS = "npcMountPatrol.actors";
+
+    public static boolean siteMember(obj_id actor) throws InterruptedException
+    {
+        if (!isIdValid(actor) || !exists(actor) || isPlayer(actor) || !hasObjVar(actor, SITE_OWNER))
+        {
+            return false;
+        }
+        obj_id owner = getObjIdObjVar(actor, SITE_OWNER);
+        if (!isIdValid(owner) || !exists(owner) || !hasObjVar(owner, "npcMountPatrol.site"))
+        {
+            return false;
+        }
+        obj_id[] actors = getObjIdArrayObjVar(owner, SITE_ACTORS);
+        int role = getIntObjVar(actor, squad_member.OBJVAR_ROLE);
+        return actors != null && actors.length == squad_coordinator.memberCount(owner)
+                && hasObjVar(actor, squad_member.OBJVAR_ROLE)
+                && role >= 0 && role < actors.length && actors[role] == actor
+                && getObjIdObjVar(actor, squad_member.OBJVAR_COORDINATOR) == owner
+                && getIntObjVar(owner, "npcMountPatrol.generation") > 0
+                && getIntObjVar(actor, "npcMountPatrol.generation") == getIntObjVar(owner, "npcMountPatrol.generation");
+    }
 
     public squad_binding()
     {

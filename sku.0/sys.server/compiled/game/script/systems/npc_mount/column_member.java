@@ -79,7 +79,7 @@ public class column_member extends script.base_script
     {
         // The coordinator reconciles its persisted roster on its existing tick.
         restorePace(self);
-        setHibernationDelay(self, squad_monitor.HIBERNATION_DELAY);
+        squad_monitor.prepareMember(self);
         if (managed(self))
         {
             squad_monitor.applyPatrolView(self);

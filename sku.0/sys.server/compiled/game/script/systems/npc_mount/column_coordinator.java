@@ -261,7 +261,7 @@ public class column_coordinator extends script.base_script
             return null;
         }
         create.addDestroyMessage(actor, "columnDestroyed", 3, self);
-        setHibernationDelay(actor, squad_monitor.HIBERNATION_DELAY);
+        squad_monitor.prepareMember(actor);
         setObjVar(actor, "SENTINEL", 1);
         ai_lib.setDefaultCalmBehavior(actor, ai_lib.BEHAVIOR_SENTINEL);
         return actor;
