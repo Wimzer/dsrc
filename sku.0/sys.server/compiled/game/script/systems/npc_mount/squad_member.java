@@ -1380,6 +1380,9 @@ public class squad_member extends script.base_script
     public void stopFormationChecks(obj_id actor) throws InterruptedException
     {
         utils.removeScriptVar(actor, SCRIPTVAR_GUIDE_GOAL);
+        utils.removeScriptVar(actor, squad_coordinator.GUIDE_HOLD_BACK);
+        utils.removeScriptVar(actor, squad_coordinator.GUIDE_HOLD_HEAD);
+        utils.removeScriptVar(actor, squad_coordinator.GUIDE_HOLD_STAMP);
         utils.removeScriptVar(actor, SCRIPTVAR_FORMATION_ACTIVE_SEQUENCE);
         utils.removeScriptVar(actor, SCRIPTVAR_FORMATION_EPOCH);
         utils.removeScriptVar(actor, SCRIPTVAR_FORMATION_GENERATION);

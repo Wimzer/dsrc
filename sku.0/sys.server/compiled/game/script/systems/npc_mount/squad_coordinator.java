@@ -69,6 +69,12 @@ public class squad_coordinator extends script.base_script
     public static final String SCRIPTVAR_FORMATION_HOLD_LEADER = PREFIX + "formationHoldLeader";
     public static final String SCRIPTVAR_FORMATION_HELD = PREFIX + "formationHeld";
     public static final String SCRIPTVAR_FORMATION_RESUMING = PREFIX + "formationResuming";
+    public static final String SCRIPTVAR_FORMATION_HOLD_SINCE = PREFIX + "formationHoldSince";
+    public static final String SCRIPTVAR_FORMATION_HOLD_COOLDOWN = PREFIX + "formationHoldCooldown";
+    public static final int FORMATION_HOLD_SECONDS = 45;
+    public static final String GUIDE_HOLD_BACK = PREFIX + "guideHoldBack";
+    public static final String GUIDE_HOLD_HEAD = PREFIX + "guideHoldHead";
+    public static final String GUIDE_HOLD_STAMP = PREFIX + "guideHoldStamp";
     public static final String SCRIPTVAR_DEPART_ATTEMPT = PREFIX + "departAttempt";
     public static final String SCRIPTVAR_DEPART_INDEX = PREFIX + "departIndex";
     public static final String SCRIPTVAR_DEPART_PROGRESS = PREFIX + "departProgress";
@@ -334,6 +340,7 @@ public class squad_coordinator extends script.base_script
             return SCRIPT_CONTINUE;
         }
         checkDeparture(self);
+        tryFormationResume(self); // Bound holds even if no escort sends a recovered notice.
         obj_id scout = members(self)[squad_state.ROLE_LEADER];
         if (mounted_sandtrooper.scoutRecoveryActive(scout))
         {
@@ -1247,7 +1254,7 @@ public class squad_coordinator extends script.base_script
 
     public void beginFormationHold(obj_id self, obj_id actor, int role) throws InterruptedException
     {
-        if (formationHoldActive(self))
+        if (formationHoldActive(self) || getGameTime() < utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_COOLDOWN))
         {
             return;
         }
@@ -1273,6 +1280,7 @@ public class squad_coordinator extends script.base_script
         utils.setScriptVar(self, SCRIPTVAR_FORMATION_HOLD_EPOCH, getIntObjVar(self, OBJVAR_EPOCH));
         utils.setScriptVar(self, SCRIPTVAR_FORMATION_HOLD_GENERATION, getIntObjVar(self, OBJVAR_GENERATION));
         utils.setScriptVar(self, SCRIPTVAR_FORMATION_HOLD_LEADER, leader);
+        utils.setScriptVar(self, SCRIPTVAR_FORMATION_HOLD_SINCE, getGameTime());
         utils.removeScriptVar(self, SCRIPTVAR_FORMATION_HELD);
         utils.removeScriptVar(self, SCRIPTVAR_FORMATION_RESUMING);
         // The first valid escort report owns the single squad-wide callout.
@@ -1284,11 +1292,31 @@ public class squad_coordinator extends script.base_script
 
     public void tryFormationResume(obj_id self) throws InterruptedException
     {
-        if (!formationHoldActive(self) || !utils.hasScriptVar(self, SCRIPTVAR_FORMATION_HELD)
-                || utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING)
-                || getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING
+        if (!formationHoldActive(self) || getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING
                 || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != requiredMembers(self)
+                || mask(self, OBJVAR_COMBAT_MASK) != 0 || mask(self, OBJVAR_RECOVERY_MASK) != 0
                 || !allMembersCalm(self))
+        {
+            return;
+        }
+        if (getGameTime() - utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_SINCE) >= FORMATION_HOLD_SECONDS)
+        {
+            // Column precedent: release a blocked formation, then allow 30s of
+            // progress before another hold. Never bypass combat/recovery/casualty.
+            String detail = "seconds=" + FORMATION_HOLD_SECONDS
+                    + " token=" + utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN);
+            obj_id[] heldMembers = members(self);
+            for (int role = 1; role < heldMembers.length; role++)
+            {
+                detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, heldMembers[role], role));
+            }
+            squad_monitor.event(self, "formationHoldTimeout", detail);
+            utils.setScriptVar(self, SCRIPTVAR_FORMATION_HOLD_COOLDOWN, getGameTime() + 30);
+            clearFormationHold(self);
+            restoreAfterFormationHold(self);
+            return;
+        }
+        if (!utils.hasScriptVar(self, SCRIPTVAR_FORMATION_HELD) || utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING))
         {
             return;
         }
@@ -1369,6 +1397,7 @@ public class squad_coordinator extends script.base_script
         utils.removeScriptVar(self, SCRIPTVAR_FORMATION_HOLD_LEADER);
         utils.removeScriptVar(self, SCRIPTVAR_FORMATION_HELD);
         utils.removeScriptVar(self, SCRIPTVAR_FORMATION_RESUMING);
+        utils.removeScriptVar(self, SCRIPTVAR_FORMATION_HOLD_SINCE);
     }
 
     public boolean living(obj_id actor) throws InterruptedException
@@ -1640,16 +1669,48 @@ public class squad_coordinator extends script.base_script
             return null; // Warm-up after departure/reload/jump: let real history open.
         }
         float projected = trailProjection(trail, at);
-        boolean held = utils.getIntScriptVar(coordinator, SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0;
+        int token = utils.getIntScriptVar(coordinator, SCRIPTVAR_FORMATION_HOLD_TOKEN);
+        boolean held = token > 0;
         if (!held && projected < back - GUIDE_LOOK_AHEAD)
         {
             return null; // Ahead: let the leader open the gap, do not turn around.
         }
-        // Unlike an unbounded ideal-target shortcut, even a lagging member gets
-        // only the next metre of its trail. No long chord across an earlier bend.
-        float targetBack = held
-                ? (projected > back ? Math.max(back, projected - GUIDE_LOOK_AHEAD) : Math.min(back, projected + GUIDE_LOOK_AHEAD))
-                : Math.max(back - GUIDE_LOOK_AHEAD, projected - GUIDE_LOOK_AHEAD);
+        // Moving followers use one-metre look-ahead, not an ideal-slot shortcut.
+        // Held followers below advance only past goals within recovery tolerance.
+        float targetBack = Math.max(back - GUIDE_LOOK_AHEAD, projected - GUIDE_LOOK_AHEAD);
+        if (held)
+        {
+            // A frozen leader trail cannot advance a nearest-point projection
+            // out of a bend's local minimum. Keep this escort's goal cursor and
+            // advance it toward its slot once within the SAME recovery tolerance.
+            // The token/stamp/head invalidate old holds, reloads and jumps.
+            String stamp = utils.getStringScriptVar(coordinator, TRAIL_STAMP) + ":" + token;
+            location head = trail[trail.length - 1];
+            location previousHead = utils.getLocationScriptVar(escort, GUIDE_HOLD_HEAD);
+            if (stamp.equals(utils.getStringScriptVar(escort, GUIDE_HOLD_STAMP))
+                    && squad_member.sameSpace(head, previousHead)
+                    && squad_member.groundFormationDistance(head, previousHead) <= 15.0f)
+            {
+                targetBack = utils.getFloatScriptVar(escort, GUIDE_HOLD_BACK)
+                        + squad_member.groundFormationDistance(head, previousHead);
+            }
+            else
+            {
+                targetBack = projected;
+            }
+            location goal = trailSlot(trail, targetBack, side);
+            for (int i = 0; i < GUIDE_TRAIL_POINTS && goal != null && Math.abs(targetBack - back) > 0.001f
+                    && squad_member.groundFormationDistance(at, goal) <= squad_member.FORMATION_RECOVER_DISTANCE; i++)
+            {
+                targetBack = targetBack > back ? Math.max(back, targetBack - GUIDE_LOOK_AHEAD)
+                        : Math.min(back, targetBack + GUIDE_LOOK_AHEAD);
+                goal = trailSlot(trail, targetBack, side);
+            }
+            utils.setScriptVar(escort, GUIDE_HOLD_STAMP, stamp);
+            utils.setScriptVar(escort, GUIDE_HOLD_HEAD, new location(head));
+            utils.setScriptVar(escort, GUIDE_HOLD_BACK, targetBack);
+            return goal;
+        }
         return trailSlot(trail, targetBack, side);
     }
 
