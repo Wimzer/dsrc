@@ -412,6 +412,11 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             }
             return SCRIPT_CONTINUE;
         }
+        if (squad_member.managed(self) || column_member.managed(self))
+        {
+            // Mount/uncache may have recreated its default world volume.
+            squad_monitor.applyPatrolView(mount);
+        }
         dictionary validation = setup_sequence.begin(self, mount, controlDevice, setup_sequence.VALIDATE);
         messageTo(self, "validateMountedPair", validation, SETUP_RETRY_DELAY, false);
         return SCRIPT_CONTINUE;
@@ -695,6 +700,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         {
             queueClear(self);
             dismountCreature(self);
+            applyDismountedPatrolView(self);
         }
         if (isOwnedAuxiliary(self, mount, ROLE_MOUNT) && !isIdValid(getRiderId(mount)))
         {
@@ -1091,6 +1097,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
                 scoutRemountFailed(self, "dismountRejected");
                 return;
             }
+            applyDismountedPatrolView(self);
             squad_monitor.event(getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR), "scoutDismount",
                     "actor=" + self + " bike=" + mount + " " + squad_monitor.where("bike", mount));
         }
@@ -1596,6 +1603,9 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             queueClear(self);
             dismountCreature(self);
         }
+        // Also covers an external forced detach: native world re-entry happened
+        // before the existing deferred pair verification reached this cleanup.
+        applyDismountedPatrolView(self);
         if (actualMount != mount && isOwnedAuxiliary(self, actualMount, ROLE_MOUNT))
         {
             destroyObject(actualMount);
@@ -1615,6 +1625,14 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         }
 
         utils.removeScriptVar(self, SCRIPTVAR_CLEANUP);
+    }
+
+    public void applyDismountedPatrolView(obj_id self) throws InterruptedException
+    {
+        if (squad_member.managed(self) || column_member.managed(self))
+        {
+            squad_monitor.applyPatrolView(self);
+        }
     }
 
     public boolean isOwnedAuxiliary(obj_id rider, obj_id auxiliary, String role) throws InterruptedException

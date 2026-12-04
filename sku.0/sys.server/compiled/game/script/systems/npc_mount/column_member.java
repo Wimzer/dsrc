@@ -66,11 +66,24 @@ public class column_member extends script.base_script
         return speed;
     }
 
+    public int OnAttach(obj_id self) throws InterruptedException
+    {
+        if (managed(self))
+        {
+            squad_monitor.applyPatrolView(self);
+        }
+        return SCRIPT_CONTINUE;
+    }
+
     public int OnInitialize(obj_id self) throws InterruptedException
     {
         // The coordinator reconciles its persisted roster on its existing tick.
         restorePace(self);
         setHibernationDelay(self, squad_monitor.HIBERNATION_DELAY);
+        if (managed(self))
+        {
+            squad_monitor.applyPatrolView(self);
+        }
         signal(self, "initialized");
         return SCRIPT_CONTINUE;
     }

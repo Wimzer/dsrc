@@ -192,6 +192,7 @@ public class squad_member extends script.base_script
         }
         removeObjVar(self, OBJVAR_FAILURE);
         setHibernationDelay(self, squad_monitor.HIBERNATION_DELAY);
+        squad_monitor.applyPatrolView(self);
         startHandshake(self);
     }
 

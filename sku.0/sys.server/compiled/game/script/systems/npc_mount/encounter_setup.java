@@ -101,6 +101,11 @@ public class encounter_setup extends script.base_script
             return;
         }
         setObjVar(self, "npcMount.mountSpawner", mountSpawner);
+        if (mount)
+        {
+            // Validated patrol encounter mount, before pairing as well as reload.
+            squad_monitor.applyPatrolView(self);
+        }
         if (rider)
         {
             // A scoped creature-data variant can change equipment without

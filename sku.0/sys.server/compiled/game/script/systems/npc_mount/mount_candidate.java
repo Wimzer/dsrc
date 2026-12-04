@@ -29,6 +29,11 @@ public class mount_candidate extends auxiliary_support
         }
         setObjVar(self, mounted_sandtrooper.OBJVAR_SPAWNER, mounted_sandtrooper.getMountSpawner(self));
         setHibernationDelay(self, squad_monitor.HIBERNATION_DELAY);
+        if (column_member.managed(getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER)))
+        {
+            // Columns do not use encounter_setup, which covers the squad mounts.
+            squad_monitor.applyPatrolView(self);
+        }
         setCreatureStatic(self, true);
         setWantSawAttackTriggers(self, false);
         setInvulnerable(self, true);
