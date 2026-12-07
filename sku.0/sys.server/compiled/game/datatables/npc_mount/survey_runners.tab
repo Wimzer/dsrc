@@ -26,5 +26,5 @@ captured_dathomir_trade_outpost_survey_01	dathomir	1095781	350	2800	850	3300	50	
 captured_endor_neutral_outpost_survey_01	endor	1095782	2950	-3700	3550	-3200	50	40
 captured_lok_nyms_stronghold_survey_01	lok	1095783	-100	4550	900	5700	50	40
 captured_yavin4_labor_outpost_survey_01	yavin4	1095784	-7200	-6000	-6600	-5450	50	40
-dathomir_survey_outpost_survey_01	dathomir	1095790	-350	-1850	250	-1350	50	40
-endor_smuggler_outpost_survey_01	endor	1095791	-1200	1350	-600	1950	50	40
+captured_dathomir_survey_outpost_survey_01	dathomir	1095790	-350	-1850	250	-1350	50	40
+captured_endor_smuggler_outpost_survey_01	endor	1095791	-1200	1350	-600	1950	50	40
