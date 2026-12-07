@@ -35,6 +35,7 @@ public class squad_coordinator extends script.base_script
     public static final String TRAIL_STAMP = PREFIX + "guideTrailStamp";
     public static final int GUIDE_TRAIL_POINTS = 512;
     public static final float GUIDE_LOOK_AHEAD = 3.0f;
+    public static final float GUIDE_CRUISE_LOOK_AHEAD = 6.0f;
     public static final float GUIDE_HOLD_STEP = 1.0f;
 
     public static boolean usesGuideTrail(obj_id coordinator) throws InterruptedException
@@ -1323,7 +1324,7 @@ public class squad_coordinator extends script.base_script
             {
                 detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, heldMembers[role], role));
                 location offset = formationOffset(self, role);
-                if (usesGuideTrail(self) && escortSlotDistance(self, heldMembers[role], role)
+                if (usesGuideTrail(self) && squad_member.formationSeparation(heldMembers[0], heldMembers[role], offset.x, offset.z)
                         > squad_member.formationRecoverDistance(self, offset.z))
                 {
                     squad_member.escortRecoveryEvent(heldMembers[role], self, "escortLost", "holdTimeout", "stillSeparated",
@@ -1707,19 +1708,40 @@ public class squad_coordinator extends script.base_script
         }
         int token = utils.getIntScriptVar(coordinator, SCRIPTVAR_FORMATION_HOLD_TOKEN);
         boolean held = token > 0;
-        if (held && squad_member.groundFormationDistance(at, ideal) <= squad_member.FORMATION_RECOVER_DISTANCE)
+        if (held && squad_member.groundFormationDistance(at, ideal) <= squad_member.formationRecoverDistance(coordinator, -back))
         {
             return ideal; // Never steer a recovered escort around old history.
         }
         float projected = trailProjection(trail, at, back, side);
+        float lookAhead = held ? GUIDE_LOOK_AHEAD : GUIDE_CRUISE_LOOK_AHEAD;
         if (!held && projected < back - GUIDE_LOOK_AHEAD)
         {
             return null; // Ahead: let the leader open the gap, do not turn around.
         }
-        // Three-metre moving look-ahead lets full-walk escorts gain on the guide
-        // between one-second checks; a one-metre goal imposed a 1 m/s ceiling.
-        // Held followers below advance only past goals within recovery tolerance.
-        float targetBack = Math.max(back - GUIDE_LOOK_AHEAD, projected - GUIDE_LOOK_AHEAD);
+        // Cruise goals leave room to retain a native path across checks, rather
+        // than replacing its async path search every second. Held/recovery
+        // cursors retain the short steps and exact slot below.
+        float targetBack = Math.max(back - GUIDE_LOOK_AHEAD, projected - lookAhead);
+        if (!held)
+        {
+            // Longer cruise goals are for straight trail only. Preserve the
+            // proven three-metre corner chord on bends, including lag catch-up.
+            location first = trailSlot(trail, projected, side);
+            location last = trailSlot(trail, targetBack, side);
+            boolean straight = first != null && last != null;
+            float length = straight ? squad_member.groundFormationDistance(first, last) : 0;
+            for (float phase = targetBack + 0.5f; straight && phase < projected; phase += 0.5f)
+            {
+                location point = trailSlot(trail, phase, side);
+                straight = point != null && length > 0.001f
+                        && Math.abs((point.x - first.x) * (last.z - first.z)
+                            - (point.z - first.z) * (last.x - first.x)) <= 0.05f * length;
+            }
+            if (!straight)
+            {
+                targetBack = Math.max(back - GUIDE_LOOK_AHEAD, projected - GUIDE_LOOK_AHEAD);
+            }
+        }
         if (held)
         {
             // A frozen leader trail cannot advance a nearest-point projection

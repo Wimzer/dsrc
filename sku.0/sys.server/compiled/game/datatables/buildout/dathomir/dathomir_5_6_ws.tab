@@ -180,3 +180,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 9725671	0	object/static/structure/dantooine/dant_boundary_post.iff	0	1489.21	130.116	1470.66	0.865324	0	0.501213	0		$|
 9725679	0	object/static/structure/dantooine/dant_skull_bol.iff	0	1482.15	131.551	1472.02	1	0	0	0		$|
 9725680	0	object/static/structure/dantooine/dant_skull_lizard.iff	0	1489.81	130.304	1464.56	1	0	0	0		$|
+1095781	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	619.0	6.04	1044.0	1	0	0	0	systems.npc_mount.survey_runner	$|

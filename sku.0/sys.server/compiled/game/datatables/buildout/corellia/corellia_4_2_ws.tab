@@ -1257,3 +1257,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -4	0	object/tangible/npc/corellia_spawn/dannik_malaan.iff	0	1666	28	1601	0.7071067812	0	0.7071067812	0		$|
 -9	0	object/tangible/spawning/static_npc/death_watch_herald_rebel.iff	0	1834.74	28	1698.74	1	0	0	0		$|
 -10	0	object/tangible/spawning/static_npc/herald_corellia_rogue_corsec.iff	0	1845.86	28	1639.68	1	0	0	0		$|
+1095740	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1911.0	28.0	1421.0	1	0	0	0	systems.npc_mount.survey_runner	$|

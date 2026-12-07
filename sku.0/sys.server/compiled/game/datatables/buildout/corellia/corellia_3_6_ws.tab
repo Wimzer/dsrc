@@ -828,3 +828,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -1	0	object/tangible/npc/corvette_dungeon/corvette_crowley_rebel_destroy.iff	0	692	86	1044	1	0	0	0		$|
 -3	0	object/tangible/npc/corellia_spawn/denell_kelvannon.iff	0	682	74	1288	1	0	0	0		$|
 -4	0	object/tangible/npc/corellia_spawn/gilker_budz.iff	0	760	72	877	0	0	1	0		$|
+1095742	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	958.0	31.0	760.0	1	0	0	0	systems.npc_mount.survey_runner	$|

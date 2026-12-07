@@ -368,3 +368,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 1296919	0	object/tangible/space/content_infrastructure/ground_npc_spawner.iff	0	1922	3	1711	1	0	0	0	space.content_tools.npc_spawner	$|
 9165391	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1913.902832	3	1779.505615	1	0	0	0		$|
 9165392	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1913.227539	3	1620.734863	1	0	0	0		$|
+1095780	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1935.0	3.0	1746.0	1	0	0	0	systems.npc_mount.survey_runner	$|

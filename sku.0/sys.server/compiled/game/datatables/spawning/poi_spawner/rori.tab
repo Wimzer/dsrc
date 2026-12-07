@@ -297,3 +297,5 @@ s	c	c	c	c	c	f	i	s	f	s	i[1]	i[1]
 1622882	1008.79	122.656	7277.01	rori	0	1200	1	global_blksun_hitman	
 1622883	987.706	118.695	7307.54	rori	0	1200	1	global_blksun_enforcer	
 1622884	952.494	119	7279.77	rori	0	1200	1	global_blksun_enforcer	
+1095760	-5310	80	-2221	rori	0	180	1	object/tangible/poi/base/poi_base.iff	0		1	0
+1095761	5362	80	6120	rori	0	180	1	object/tangible/poi/base/poi_base.iff	0		1	0

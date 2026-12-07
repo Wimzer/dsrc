@@ -1319,8 +1319,13 @@ public class squad_member extends script.base_script
             return;
         }
         location previous = utils.getLocationScriptVar(actor, SCRIPTVAR_GUIDE_GOAL);
+        boolean held = utils.getIntScriptVar(coordinator, squad_coordinator.SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0;
         if (previous == null || aiGetMovementState(actor) != MOVEMENT_MOVE
-                || groundFormationDistance(previous, target) >= 0.25f)
+                || (held || !sameSpace(at, previous)
+                    || groundFormationDistance(at, previous) > Math.max(squad_coordinator.GUIDE_LOOK_AHEAD * 1.2f + 0.1f,
+                            groundFormationDistance(at, target) + 0.5f)
+                    || groundFormationDistance(at, previous) <= squad_coordinator.GUIDE_LOOK_AHEAD)
+                    && groundFormationDistance(previous, target) >= 0.25f)
         {
             if (hasSuspendedMovement(actor))
             {
@@ -1356,8 +1361,15 @@ public class squad_member extends script.base_script
 
     public static void escortRecoveryEvent(obj_id actor, obj_id coordinator, String event, String stage, String reason, location target) throws InterruptedException
     {
+        int role = getIntObjVar(actor, OBJVAR_ROLE);
+        location offset = squad_coordinator.formationOffset(coordinator, role);
+        obj_id[] roster = getObjIdArrayObjVar(coordinator, squad_coordinator.OBJVAR_MEMBERS);
+        float separation = roster != null && roster.length > 0
+                ? formationSeparation(roster[0], actor, offset.x, offset.z) : Float.MAX_VALUE;
         squad_monitor.event(coordinator, event, "role=" + getIntObjVar(actor, OBJVAR_ROLE)
                 + " stage=" + stage + " reason=" + reason + " " + squad_monitor.where("actor", actor)
+                + " separation=" + squad_monitor.tenth(separation)
+                + " tolerance=" + formationRecoverDistance(coordinator, offset.z)
                 + " targetX=" + (target == null ? "none" : squad_monitor.tenth(target.x))
                 + " targetY=" + (target == null ? "none" : squad_monitor.tenth(target.y))
                 + " targetZ=" + (target == null ? "none" : squad_monitor.tenth(target.z)));
@@ -1389,10 +1401,12 @@ public class squad_member extends script.base_script
         {
             recovery = new dictionary();
             recovery.put("stamp", stamp);
-            recovery.put("best", formationGap(leader, actor, side, rear));
+            recovery.put("best", formationSeparation(leader, actor, side, rear));
             recovery.put("progressAt", now);
         }
-        float gap = formationGap(leader, actor, side, rear);
+        // Match the hold's actual slot/trail-position error, including its
+        // ahead-on-rail rule. Raw ideal-slot distance can disagree on a bend.
+        float gap = formationSeparation(leader, actor, side, rear);
         int stage = recovery.getInt("stage");
         if (gap <= formationRecoverDistance(coordinator, rear))
         {

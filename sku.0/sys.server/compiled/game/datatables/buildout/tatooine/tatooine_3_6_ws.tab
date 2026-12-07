@@ -1553,3 +1553,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -5	0	object/tangible/npc/tatooine_spawn/kitster_banai.iff	0	1209	5	446	0.981627183	0	0.190808995	0		$|
 -6	0	object/tangible/spawning/static_npc/event_bossk_jawa.iff	0	1208.11	5	543.06	1	0	0	0		$|
 -7	0	object/tangible/npc/storyline_npc/rebel_coordinator_spawner.iff	0	1169	5	526	1	0	0	0		$|
+1095701	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1194	5	82	1	0	0	0	systems.npc_mount.survey_runner	$|

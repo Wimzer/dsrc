@@ -20,6 +20,7 @@ public class patrol_site extends squad_coordinator
     public static final String NEXT_SPAWN = "npcMountPatrol.nextSpawn";
     public static final String MOUNT = "npcMountPatrol.mount";
     public static final String DEVICE = "npcMountPatrol.device";
+    public static final String OVERRIDE_STARTED = "npcMountPatrol.overrideStarted";
     public static final int GCW_SECONDS = 600;
 
     public patrol_site()
@@ -45,6 +46,12 @@ public class patrol_site extends squad_coordinator
 
     public void initializeSite(obj_id self) throws InterruptedException
     {
+        // Test delay is local to this loaded site, not to each spawned group.
+        // Retain it on script reinitialization; a server restart starts a new test.
+        if (!utils.hasScriptVar(self, OVERRIDE_STARTED))
+        {
+            utils.setScriptVar(self, OVERRIDE_STARTED, getGameTime());
+        }
         if (hasScript(self, "poi.exterior_spawner.exterior_spawner"))
         {
             detachScript(self, "poi.exterior_spawner.exterior_spawner");
@@ -154,20 +161,30 @@ public class patrol_site extends squad_coordinator
         {
             region = gcw.getGcwRegion(self);
         }
-        int imperial = region == null || region.length() == 0 ? 50 : getGcwImperialScorePercentile(region);
+        boolean resolved = region != null && region.length() > 0;
+        if (!resolved)
+        {
+            squad_monitor.event(self, "gcwRegionUnresolved", "site=" + getStringObjVar(self, SITE)
+                    + " planet=" + getLocation(self).area + " fallback=imperialTie");
+        }
+        int imperial = resolved ? getGcwImperialScorePercentile(region) : 50;
         String faction = imperial >= 50 ? "imperial" : "rebel";
         // Table-only test override: empty/invalid values use GCW, regardless of stale test objvars.
         String override = row < 0 ? null : dataTableGetString(SITES, row, "forceFaction");
-        boolean forced = "imperial".equals(override) || "rebel".equals(override);
+        int after = row < 0 ? 0 : Math.max(0, dataTableGetInt(SITES, row, "forceFactionAfter"));
+        int elapsed = getGameTime() - utils.getIntScriptVar(self, OVERRIDE_STARTED);
+        boolean configured = "imperial".equals(override) || "rebel".equals(override);
+        boolean forced = configured && elapsed >= after;
         if (forced)
         {
             faction = override;
         }
-        setObjVar(self, NEXT_CHECK, getGameTime() + GCW_SECONDS);
+        int next = configured && !forced ? Math.min(GCW_SECONDS, after - elapsed) : GCW_SECONDS;
+        setObjVar(self, NEXT_CHECK, getGameTime() + Math.max(1, next));
         setObjVar(self, DESIRED, faction);
         squad_monitor.event(self, "gcwCheck", "region=" + region + " imperial=" + imperial
                 + " rebel=" + (100 - imperial) + " faction=" + faction + " forced=" + (forced ? 1 : 0)
-                + " source=" + (forced ? "override" : "gcw"));
+                + " source=" + (forced ? "override" : "gcw") + " forceAfter=" + after + " elapsed=" + elapsed);
         return faction;
     }
 
