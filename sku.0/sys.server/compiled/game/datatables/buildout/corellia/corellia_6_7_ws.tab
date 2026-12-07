@@ -469,3 +469,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -5	0	object/tangible/npc/corellia_spawn/scolex_grath.iff	0	1299	308	1394	0.4617486132	0	-0.8870108332	0		$|
 -6	0	object/tangible/spawning/static_npc/herald_corellia_afarathucave.iff	0	1209.57	300	1322.3	0.8191520443	0	0.5735764364	0		$|
 1095744	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1288.0	308.0	1429.0	1	0	0	0	systems.npc_mount.survey_runner	$|
+1095753	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1112.343	300.0	1203.291	1	0	0	0	systems.npc_mount.patrol_site	$|

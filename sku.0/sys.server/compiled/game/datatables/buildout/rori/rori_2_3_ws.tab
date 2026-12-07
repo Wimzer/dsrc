@@ -817,3 +817,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -13	0	object/tangible/spawning/static_npc/herald_rori_cobral_hideout.iff	0	933.3	80	1826.36	1	0	0	0		$|
 -14	0	object/tangible/spawning/static_npc/herald_rori_imperial_hyperdrive_research_facility.iff	0	1023.44	80	1652.88	1	0	0	0		$|
 1095760	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	834.0	80	1875.0	1	0	0	0	systems.npc_mount.survey_runner	$|
+1095764	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	937.806	80.681	2000.9	1	0	0	0	systems.npc_mount.patrol_site	$|

@@ -743,3 +743,6 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -8	0	object/tangible/npc/imperial_recruiter_spawner.iff	0	1216	6	134	1	0	0	0		$|
 -9	0	object/tangible/npc/imperial_recruiter_spawner.iff	0	1208	6	134	1	0	0	0		$|
 1095720	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1288.0	6.0	66.0	1	0	0	0	systems.npc_mount.survey_runner	$|
+1095725	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	165.903	6.0	175.45	1	0	0	0	systems.npc_mount.patrol_site	$|
+1095726	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	809.096	6.0	300.566	1	0	0	0	systems.npc_mount.patrol_site	$|
+1095727	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	928.537	6.0	73.336	1	0	0	0	systems.npc_mount.patrol_site	$|
