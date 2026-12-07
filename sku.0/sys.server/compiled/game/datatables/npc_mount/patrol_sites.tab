@@ -1,5 +1,5 @@
 site	planet	city	gcwRegion	spawner	route	groupIndex	escortCount	assemblyRadius	rearDistance	lateralDistance	rowSpacing	respawnSeconds	forceFaction
 s	s	s	s	s	s	i	i	f	f	f	f	i	s
 mos_eisley_group_0	tatooine	mos_eisley	lookup	1095662	mos_eisley_perimeter	0	4	24	8.5	1.5	8.5	180	
-mos_eisley_group_1	tatooine	mos_eisley	lookup	1095663	mos_eisley_north	1	4	24	8.5	1.5	8.5	180	rebel
+mos_eisley_group_1	tatooine	mos_eisley	lookup	1095663	mos_eisley_north	1	4	24	8.5	1.5	8.5	180	
 mos_eisley_group_2	tatooine	mos_eisley	lookup	1095664	mos_eisley_east	2	4	24	8.5	1.5	8.5	180	
