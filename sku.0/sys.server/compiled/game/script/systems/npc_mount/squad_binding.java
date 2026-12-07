@@ -15,6 +15,14 @@ public class squad_binding extends script.base_script
     public static final String SITE_OWNER = "npcMountPatrol.owner";
     public static final String SITE_ACTORS = "npcMountPatrol.actors";
 
+    // Stable ownership slots survive casualties; temporary incapacity is not loss.
+    public static boolean siteRolePresent(obj_id owner, int role) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(owner, SITE_ACTORS);
+        return actors != null && role >= 0 && role < actors.length
+                && isIdValid(actors[role]) && exists(actors[role]) && !isDead(actors[role]);
+    }
+
     public static boolean siteMember(obj_id actor) throws InterruptedException
     {
         if (!isIdValid(actor) || !exists(actor) || isPlayer(actor) || !hasObjVar(actor, SITE_OWNER))

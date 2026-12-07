@@ -1322,6 +1322,10 @@ public class squad_coordinator extends script.base_script
             obj_id[] heldMembers = members(self);
             for (int role = 1; role < heldMembers.length; role++)
             {
+                if (!roleEnabled(self, role))
+                {
+                    continue;
+                }
                 detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, heldMembers[role], role));
                 location offset = formationOffset(self, role);
                 if (usesGuideTrail(self) && squad_member.formationSeparation(heldMembers[0], heldMembers[role], offset.x, offset.z)
@@ -1538,7 +1542,10 @@ public class squad_coordinator extends script.base_script
         {
             for (int role = 1; role < current.length; role++)
             {
-                file = file || insideFormationSection(self, current[role], true);
+                if (roleEnabled(self, role))
+                {
+                    file = file || insideFormationSection(self, current[role], true);
+                }
             }
         }
         if (file == wasFile)
@@ -1558,6 +1565,19 @@ public class squad_coordinator extends script.base_script
 
     public static location formationOffset(obj_id coordinator, int role) throws InterruptedException
     {
+        // Compact physical slots, never actor roles/identity or ownership.
+        if (role > 0 && hasObjVar(coordinator, "npcMountPatrol.site"))
+        {
+            int slot = 1;
+            for (int previous = 1; previous < role; previous++)
+            {
+                if (squad_binding.siteRolePresent(coordinator, previous))
+                {
+                    slot++;
+                }
+            }
+            role = slot;
+        }
         location offset = new location();
         float rear = getFloatObjVar(coordinator, OBJVAR_REAR_DISTANCE);
         float lateral = getFloatObjVar(coordinator, OBJVAR_LATERAL_DISTANCE);
@@ -1688,6 +1708,10 @@ public class squad_coordinator extends script.base_script
         location[] trail = recordFormationTrail(coordinator, leader);
         for (int role = 1; role < memberCount(coordinator); role++)
         {
+            if (hasObjVar(coordinator, "npcMountPatrol.site") && !squad_binding.siteRolePresent(coordinator, role))
+            {
+                continue;
+            }
             location offset = formationOffset(coordinator, role);
             if (trailSlot(trail, -offset.z, offset.x) == null)
             {

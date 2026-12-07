@@ -21,10 +21,33 @@ public class patrol_site extends squad_coordinator
     public static final String MOUNT = "npcMountPatrol.mount";
     public static final String DEVICE = "npcMountPatrol.device";
     public static final String OVERRIDE_STARTED = "npcMountPatrol.overrideStarted";
+    public static final String ROSTER_MASK = "npcMountPatrol.rosterMask";
+    public static final String ROSTER_PENDING = "npcMountPatrol.rosterPending";
+    public static final int MIN_ESCORTS = 2;
+    public static final float RETIRE_PLAYER_RANGE = 100.0f;
     public static final int GCW_SECONDS = 600;
 
     public patrol_site()
     {
+    }
+
+    public boolean roleEnabled(obj_id self, int role) throws InterruptedException
+    {
+        return super.roleEnabled(self, role)
+                && (role == squad_state.ROLE_LEADER || squad_binding.siteRolePresent(self, role));
+    }
+
+    public int requiredMembers(obj_id self) throws InterruptedException
+    {
+        int required = squad_state.bit(squad_state.ROLE_LEADER);
+        for (int role = 1; role < memberCount(self); role++)
+        {
+            if (roleEnabled(self, role))
+            {
+                required = squad_state.add(required, role);
+            }
+        }
+        return required;
     }
 
     public int OnAttach(obj_id self) throws InterruptedException
@@ -260,6 +283,7 @@ public class patrol_site extends squad_coordinator
         removeObjVar(self, OBJVAR_CASUALTY);
         removeObjVar(self, OBJVAR_INTERRUPTED_STATE);
         removeObjVar(self, OBJVAR_ON_FOOT_LEADER);
+        boolean replenishing = hasObjVar(self, NEXT_SPAWN);
         removeObjVar(self, NEXT_SPAWN);
         clearFormationHold(self);
         obj_id[] actors = new obj_id[memberCount(self)];
@@ -324,7 +348,13 @@ public class patrol_site extends squad_coordinator
             attachScript(actor, "systems.npc_mount.squad_member");
         }
         attachScript(leader, "systems.npc_mount.mounted_sandtrooper");
+        utils.setScriptVar(self, ROSTER_MASK, (1 << actors.length) - 1);
+        utils.removeScriptVar(self, ROSTER_PENDING);
         squad_monitor.event(self, "siteSpawn", "faction=" + faction + " members=" + actors.length + " generation=" + generation);
+        if (replenishing)
+        {
+            squad_monitor.event(self, "groupReplenish", "faction=" + faction + " members=" + actors.length + " generation=" + generation);
+        }
     }
 
     public boolean groupCalm(obj_id self) throws InterruptedException
@@ -342,7 +372,8 @@ public class patrol_site extends squad_coordinator
             }
         }
         obj_id mount = getObjIdObjVar(self, MOUNT);
-        if (isIdValid(mount) && exists(mount) && (ai_lib.isInCombat(mount) || aiIsTethered(mount)))
+        if (isIdValid(mount) && exists(mount) && !isDead(mount)
+                && (ai_lib.isInCombat(mount) || aiIsTethered(mount) || ai_lib.isIncapacitated(mount)))
         {
             return false;
         }
@@ -427,12 +458,79 @@ public class patrol_site extends squad_coordinator
 
     public void retireGroup(obj_id self, String reason) throws InterruptedException
     {
+        int escorts = survivingEscorts(self);
         cleanupGroup(self);
         int row = siteRow(self);
         int delay = row < 0 ? 180 : dataTableGetInt(SITES, row, "respawnSeconds");
         setObjVar(self, NEXT_SPAWN, getGameTime() + delay);
         setState(self, squad_state.ASSEMBLING);
         squad_monitor.event(self, "siteRetired", "reason=" + reason + " nextSpawn=" + getIntObjVar(self, NEXT_SPAWN));
+        squad_monitor.event(self, "groupRetire", "reason=" + reason + " escorts=" + escorts
+                + " nextSpawn=" + getIntObjVar(self, NEXT_SPAWN));
+    }
+
+    public int survivingEscorts(obj_id self) throws InterruptedException
+    {
+        int count = 0;
+        for (int role = 1; role < memberCount(self); role++)
+        {
+            if (squad_binding.siteRolePresent(self, role))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public boolean playersNear(obj_id actor) throws InterruptedException
+    {
+        if (!isIdValid(actor) || !exists(actor) || isDead(actor))
+        {
+            return false;
+        }
+        // Stock player-specific spatial query; only used for calm retirement.
+        obj_id[] players = getPlayerCreaturesInRange(actor, RETIRE_PLAYER_RANGE);
+        return players != null && players.length > 0;
+    }
+
+    public boolean groupUnobserved(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(self, squad_binding.SITE_ACTORS);
+        if (actors != null)
+        {
+            for (obj_id actor : actors)
+            {
+                if (playersNear(actor))
+                {
+                    return false;
+                }
+            }
+        }
+        return !playersNear(getObjIdObjVar(self, MOUNT));
+    }
+
+    public void refreshSurvivingRoster(obj_id self) throws InterruptedException
+    {
+        int present = 0;
+        for (int role = 0; role < memberCount(self); role++)
+        {
+            if (squad_binding.siteRolePresent(self, role))
+            {
+                present = squad_state.add(present, role);
+            }
+        }
+        int previous = utils.hasScriptVar(self, ROSTER_MASK) ? utils.getIntScriptVar(self, ROSTER_MASK)
+                : (1 << memberCount(self)) - 1;
+        if (present != previous)
+        {
+            // Clear dead masks/roster slots, not the stable SITE_ACTORS ownership.
+            // Fresh follow orders invalidate samples for the old physical layout.
+            reconcile(self);
+            advanceSectionRevision(self);
+            utils.setScriptVar(self, ROSTER_PENDING, 1);
+            squad_monitor.event(self, "groupReduced", "escorts=" + survivingEscorts(self) + " occupied=" + present);
+        }
+        utils.setScriptVar(self, ROSTER_MASK, present);
     }
 
     public void updateSite(obj_id self) throws InterruptedException
@@ -445,6 +543,35 @@ public class patrol_site extends squad_coordinator
         obj_id[] actors = getObjIdArrayObjVar(self, squad_binding.SITE_ACTORS);
         if (actors != null)
         {
+            refreshSurvivingRoster(self);
+            int escorts = survivingEscorts(self);
+            boolean leaderLost = !squad_binding.siteRolePresent(self, squad_state.ROLE_LEADER);
+            obj_id mount = getObjIdObjVar(self, MOUNT);
+            boolean mountLost = !isIdValid(mount) || !exists(mount) || isDead(mount);
+            if (leaderLost || mountLost || escorts < MIN_ESCORTS)
+            {
+                // Casualty retirement waits for calm and no nearby witnesses.
+                // Keep corpses/loot stock-owned; delay starts at actual retirement.
+                if (groupCalm(self) && groupUnobserved(self))
+                {
+                    retireGroup(self, leaderLost ? "leaderLost"
+                            : mountLost ? "mountLost" : "escortsBelowMinimum");
+                }
+                return; // A simultaneous GCW change must not bypass this delay.
+            }
+            if (groupCalm(self) && utils.hasScriptVar(self, ROSTER_PENDING))
+            {
+                // A small escort casualty is now a supported reduced roster.
+                // Keep combat/tether masks intact until their normal completion.
+                removeObjVar(self, OBJVAR_CASUALTY);
+                finishRecovery(self);
+                int state = getIntObjVar(self, OBJVAR_STATE);
+                if (state == squad_state.PATROLLING || state == squad_state.DEPARTING)
+                {
+                    sendEscorts(self, false);
+                }
+                utils.removeScriptVar(self, ROSTER_PENDING);
+            }
             String desired = getStringObjVar(self, DESIRED);
             if (nonempty(desired) && !desired.equals(getStringObjVar(self, FACTION)) && groupCalm(self))
             {
@@ -454,18 +581,6 @@ public class patrol_site extends squad_coordinator
                 spawnGroup(self);
                 activateSquad(self);
                 return;
-            }
-            boolean alive = false;
-            for (obj_id actor : actors)
-            {
-                alive |= isIdValid(actor) && exists(actor) && !isDead(actor);
-            }
-            if (!alive && groupCalm(self))
-            {
-                // No individual replacements. Retain the drafted full-loss
-                // policy and the existing survivor/regroup/on-foot behavior.
-                // Corpses and their normal loot lifetime remain stock-owned.
-                retireGroup(self, "groupDestroyed");
             }
         }
         else if (getGameTime() >= getIntObjVar(self, NEXT_SPAWN))

@@ -1560,6 +1560,10 @@ public class squad_member extends script.base_script
         }
         for (int role = 1; role < current.length; role++)
         {
+            if (hasObjVar(coordinator, "npcMountPatrol.site") && !squad_binding.siteRolePresent(coordinator, role))
+            {
+                continue; // Missing site escort slots are not formation blockers.
+            }
             obj_id escort = current[role];
             if (!isIdValid(escort) || !exists(escort) || isDead(escort) || ai_lib.isIncapacitated(escort)
                     || !managed(escort) || ai_lib.isInCombat(escort) || aiIsTethered(escort)
