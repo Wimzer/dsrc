@@ -1408,6 +1408,7 @@ public class squad_member extends script.base_script
         // ahead-on-rail rule. Raw ideal-slot distance can disagree on a bend.
         float gap = formationSeparation(leader, actor, side, rear);
         int stage = recovery.getInt("stage");
+        boolean newStage = false;
         if (gap <= formationRecoverDistance(coordinator, rear))
         {
             if (stage > 0)
@@ -1427,15 +1428,23 @@ public class squad_member extends script.base_script
         boolean failed = utils.hasScriptVar(actor, ESCORT_PATH_FAILED)
                 && (aiGetMovementState(actor) == MOVEMENT_IDLE || now - recovery.getInt("progressAt") >= 6);
         utils.removeScriptVar(actor, ESCORT_PATH_FAILED);
+        boolean held = utils.getIntScriptVar(coordinator, squad_coordinator.SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0;
         if (stage == 0 && (gap >= Math.max(20.0f, 2 * formationAlertDistance(coordinator, rear))
-                || failed || gap > formationAlertDistance(coordinator, rear) && now - recovery.getInt("progressAt") >= 6))
+                || failed || (held || gap > formationAlertDistance(coordinator, rear))
+                    && now - recovery.getInt("progressAt") >= 6))
         {
             stage = 1;
             recovery.put("stage", stage);
             recovery.put("since", now);
             recovery.put("stageSince", now);
             recovery.put("lastOrder", now - 3);
+            // Cruise stagnation triggered this attempt; it must not also spend
+            // the trail attempt's progress budget in this same check.
+            recovery.put("best", gap);
+            recovery.put("progressAt", now);
+            newStage = true;
             escortRecoveryEvent(actor, coordinator, "escortRecover", "trail", failed ? "pathNotFound" : "separated", trailGoal);
+            failed = false; // The fresh trail attempt owns the next failure.
         }
         if (stage == 0)
         {
@@ -1449,6 +1458,7 @@ public class squad_member extends script.base_script
             recovery.put("stage", stage);
             recovery.put("stageSince", now);
             recovery.put("lastOrder", now - 3);
+            newStage = true;
             escortRecoveryEvent(actor, coordinator, "escortRecover", "direct", failed ? "pathNotFound" : "trailBudget", ideal);
         }
         if (stage < 3 && now - recovery.getInt("since") >= ESCORT_RECOVERY_SECONDS)
@@ -1477,13 +1487,24 @@ public class squad_member extends script.base_script
         {
             location goal = stage == 2 || trailGoal == null ? ideal : trailGoal;
             location previous = recovery.getLocation("target");
-            if (previous == null || groundFormationDistance(previous, goal) >= 0.25f
-                    || now - recovery.getInt("lastOrder") >= 3)
+            location at = getLocation(actor);
+            boolean stagnant = now - recovery.getInt("progressAt") >= 3
+                    && now - recovery.getInt("lastOrder") >= 3;
+            if (previous == null || newStage || failed || stagnant
+                    || aiGetMovementState(actor) != MOVEMENT_MOVE && now - recovery.getInt("lastOrder") >= 3
+                    || groundFormationDistance(previous, goal) >= 0.25f
+                        && (!sameSpace(at, previous)
+                            || groundFormationDistance(at, previous) <= squad_coordinator.GUIDE_LOOK_AHEAD
+                            || groundFormationDistance(at, previous) > Math.max(squad_coordinator.GUIDE_LOOK_AHEAD * 1.2f + 0.1f,
+                                    groundFormationDistance(at, goal) + 0.5f)))
             {
-                // Finite attempts before stock stuck recovery. Renewing a
-                // blocked attempt also prevents the default 10s avoidance warp
-                // from becoming the first recovery action.
-                stop(actor);
+                // Keep healthy native paths, as in cruise. Only a stagnant
+                // retry needs a stop to reset avoidance before its default 10s
+                // warp. Moving targets alone must not stop the walker.
+                if (stagnant)
+                {
+                    stop(actor);
+                }
                 setMovementWalk(actor);
                 pathTo(actor, goal);
                 recovery.put("target", new location(goal));
