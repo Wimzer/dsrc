@@ -1456,3 +1456,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -53	0	object/tangible/spawning/static_npc/herald_tatooine_rebel_military_base.iff	0	740.57	12	433.59	1	0	0	0		$|
 -54	0	object/tangible/spawning/static_npc/herald_tatooine_tusken_bunker.iff	0	748.32	12	588.84	1	0	0	0		$|
 1095700	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	758	12	506	1	0	0	0	systems.npc_mount.survey_runner	$|
+1095705	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	722.826	12	420.059	1	0	0	0	systems.npc_mount.patrol_site	$|

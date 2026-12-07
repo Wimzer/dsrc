@@ -149,3 +149,9 @@ lok_nyms_stronghold_50m_01_01	lok_nyms_stronghold_survey_01	400.0	4550	400.0	570
 yavin4_labor_outpost_10m_01_01	yavin4_labor_outpost_survey_01	-6980.0	-5860	-6980.0	-5560	10	100.0
 yavin4_labor_outpost_10m_02_01	yavin4_labor_outpost_survey_01	-6830.0	-5860	-6830.0	-5560	10	50.0
 yavin4_labor_outpost_50m_01_01	yavin4_labor_outpost_survey_01	-6900.0	-6000	-6900.0	-5450	50	300.0
+dathomir_survey_outpost_10m_01_01	dathomir_survey_outpost_survey_01	-120.0	-1740	-120.0	-1450	10	100.0
+dathomir_survey_outpost_10m_02_01	dathomir_survey_outpost_survey_01	20.0	-1740	20.0	-1450	10	40.0
+dathomir_survey_outpost_50m_01_01	dathomir_survey_outpost_survey_01	-50.0	-1850	-50.0	-1350	50	300.0
+endor_smuggler_outpost_10m_01_01	endor_smuggler_outpost_survey_01	-990.0	1450	-990.0	1820	10	100.0
+endor_smuggler_outpost_10m_02_01	endor_smuggler_outpost_survey_01	-820.0	1450	-820.0	1820	10	70.0
+endor_smuggler_outpost_50m_01_01	endor_smuggler_outpost_survey_01	-900.0	1350	-900.0	1950	50	300.0

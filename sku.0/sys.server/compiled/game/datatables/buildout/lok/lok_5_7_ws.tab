@@ -496,3 +496,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -2	0	object/tangible/spawning/static_npc/herald_lok_02_andria.iff	0	221.85	17	1058.97	1	0	0	0		$|
 -3	0	object/tangible/spawning/static_npc/herald_lok_kimogila_cult.iff	0	429.84	13	1040.92	1	0	0	0		$|
 1095783	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	479.0	9.0	1416.0	1	0	0	0	systems.npc_mount.survey_runner	$|
+1095788	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	383.0	12.019	960.374	1	0	0	0	systems.npc_mount.patrol_site	$|
