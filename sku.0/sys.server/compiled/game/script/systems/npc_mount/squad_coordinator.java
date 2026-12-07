@@ -343,6 +343,7 @@ public class squad_coordinator extends script.base_script
         }
         checkDeparture(self);
         tryFormationResume(self); // Bound holds even if no escort sends a recovered notice.
+        squad_member.checkPatrolRecovery(self); // Retain failed/idle patrol work across temporary guards.
         obj_id scout = members(self)[squad_state.ROLE_LEADER];
         if (mounted_sandtrooper.scoutRecoveryActive(scout))
         {

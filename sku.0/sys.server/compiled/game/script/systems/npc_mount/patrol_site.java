@@ -13,6 +13,7 @@ public class patrol_site extends squad_coordinator
     public static final String SITES = "datatables/npc_mount/patrol_sites.iff";
     public static final String FACTIONS = "datatables/npc_mount/faction_patrols.iff";
     public static final String SITE = "npcMountPatrol.site";
+    public static final String STOCK_OBSTACLES = "npcMountPatrol.stockObstacles";
     public static final String GROUP_GENERATION = "npcMountPatrol.generation";
     public static final String FACTION = "npcMountPatrol.faction";
     public static final String DESIRED = "npcMountPatrol.desiredFaction";
@@ -126,6 +127,7 @@ public class patrol_site extends squad_coordinator
     public boolean loadProfile(obj_id self) throws InterruptedException
     {
         utils.removeScriptVar(self, SCRIPTVAR_ROUTE);
+        removeObjVar(self, STOCK_OBSTACLES);
         int row = siteRow(self);
         if (row < 0)
         {
@@ -156,6 +158,8 @@ public class patrol_site extends squad_coordinator
             return false; // No spawn, timer or guessed default route.
         }
         setObjVar(self, SITE, name);
+        setObjVar(self, STOCK_OBSTACLES, dataTableHasColumn(SITES, "stockObstacles")
+                && dataTableGetInt(SITES, row, "stockObstacles") == 1 ? 1 : 0);
         setObjVar(self, OBJVAR_PROFILE, name);
         setObjVar(self, OBJVAR_MEMBER_COUNT, count);
         setObjVar(self, OBJVAR_LEADER_SPAWNER, self.toString());
