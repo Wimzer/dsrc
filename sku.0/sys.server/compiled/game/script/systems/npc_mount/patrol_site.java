@@ -195,8 +195,20 @@ public class patrol_site extends squad_coordinator
 
     public obj_id createActor(obj_id self, String creature, location at) throws InterruptedException
     {
+        return createActor(self, creature, at, null);
+    }
+
+    public obj_id createActor(obj_id self, String creature, location at, String template) throws InterruptedException
+    {
         at.y = getHeightAtLocation(at.x, at.z);
-        obj_id actor = create.object(creature, at, -1);
+        // createNpc is the stock explicit-template entry into createCreature.
+        // Keep this species' creature data, but honor its mount-capable template.
+        if (template != null && (!template.startsWith("object/mobile/") || !template.endsWith(".iff")))
+        {
+            return obj_id.NULL_ID;
+        }
+        obj_id actor = template == null ? create.object(creature, at, -1)
+                : create.createNpc(creature, template.substring("object/mobile/".length()), at, -1);
         if (isIdValid(actor))
         {
             create.addDestroyMessage(actor, "siteDestroyed", 3, self);
@@ -272,7 +284,8 @@ public class patrol_site extends squad_coordinator
         }
         location mountAt = new location(getLocationObjVar(self, OBJVAR_ASSEMBLY));
         mountAt.x += 2;
-        obj_id mount = createActor(self, dataTableGetString(FACTIONS, row, "mountCreature"), mountAt);
+        obj_id mount = createActor(self, dataTableGetString(FACTIONS, row, "mountCreature"), mountAt,
+                dataTableGetString(FACTIONS, row, "mountTemplate"));
         if (!isIdValid(mount))
         {
             retireGroup(self, "mountSpawnFailed");

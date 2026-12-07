@@ -254,8 +254,22 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
         int attempts = utils.getIntScriptVar(self, SCRIPTVAR_SETUP_ATTEMPTS) + 1;
         utils.setScriptVar(self, SCRIPTVAR_SETUP_ATTEMPTS, attempts);
+        if (attempts == 1)
+        {
+            utils.removeScriptVar(self, "npcMount.lastSetupFailure");
+        }
 
-        int result = trySetupMountedPair(self);
+        int result;
+        try
+        {
+            result = trySetupMountedPair(self);
+        }
+        catch (RuntimeException ex)
+        {
+            failSetup(self, "prepareException", SETUP_ABORT);
+            retireInitialSetup(self);
+            throw ex;
+        }
         if (result == SETUP_PENDING)
         {
             return SCRIPT_CONTINUE;
@@ -671,6 +685,34 @@ public class mounted_sandtrooper extends script.ai.creature_combat
     public int failSetup(obj_id self, String stage, int result) throws InterruptedException
     {
         setObjVar(self, OBJVAR_FAILURE_STAGE, stage);
+        try
+        {
+            if (!stage.equals(utils.getStringScriptVar(self, "npcMount.lastSetupFailure")))
+            {
+                utils.setScriptVar(self, "npcMount.lastSetupFailure", stage);
+                obj_id mount = getRecordedMount(self);
+                boolean present = isIdValid(mount) && exists(mount);
+                squad_monitor.event(getObjIdObjVar(self, squad_member.OBJVAR_COORDINATOR), "mountSetupFailed",
+                        "stage=" + stage + " result=" + result
+                        + " attempt=" + utils.getIntScriptVar(self, SCRIPTVAR_SETUP_ATTEMPTS)
+                        + " " + squad_monitor.where("rider", self)
+                        + " riderTemplate=" + getTemplateName(self)
+                        + " mount=" + mount
+                        + " mountTemplate=" + (present ? getTemplateName(mount) : "none")
+                        + " scale=" + (present ? getScale(mount) : -1.0f)
+                        + " status=" + (hasObjVar(self, OBJVAR_MOUNTABILITY_STATUS)
+                            ? getIntObjVar(self, OBJVAR_MOUNTABILITY_STATUS) : -1)
+                        + " candidate=" + (present && isMountCandidate(mount))
+                        + " inventory=" + utils.getInventoryContainer(self)
+                        + " device=" + getRecordedControlDevice(self)
+                        + " deviceTemplate=" + getStringObjVar(self, "npcMount.controlDeviceTemplate")
+                        + " phase=" + utils.getIntScriptVar(self, setup_sequence.PREFIX + ".phase"));
+            }
+        }
+        catch (Exception ignored)
+        {
+            // Diagnostics must not prevent the existing bounded retry/cleanup.
+        }
         return result;
     }
 

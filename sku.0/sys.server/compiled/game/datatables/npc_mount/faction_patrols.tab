@@ -7,9 +7,9 @@ dantooine	rebel	rebel_sergeant	rebel_trooper	bol	object/mobile/bol_hue.iff	objec
 dathomir	imperial	stormtrooper_squad_leader	stormtrooper	dewback	object/mobile/dewback_hue.iff	object/intangible/pet/dewback_hue.iff
 dathomir	rebel	rebel_sergeant	rebel_trooper	brackaset	object/mobile/brackaset_hue.iff	object/intangible/pet/brackaset_hue.iff
 endor	imperial	stormtrooper_squad_leader	scout_trooper	dewback	object/mobile/dewback_hue.iff	object/intangible/pet/dewback_hue.iff
-endor	rebel	rebel_sergeant	rebel_trooper	blurrg	object/mobile/blurrg_hue.iff	object/intangible/pet/blurrg_hue.iff
+endor	rebel	rebel_sergeant	rebel_trooper	blurrg	object/mobile/beast_master/bm_blurrg.iff	object/intangible/pet/blurrg_hue.iff
 lok	imperial	stormtrooper_squad_leader	stormtrooper	dewback	object/mobile/dewback_hue.iff	object/intangible/pet/dewback_hue.iff
-lok	rebel	rebel_sergeant	rebel_trooper	snorbal	object/mobile/snorbal_hue.iff	object/intangible/pet/snorbal_hue.iff
+lok	rebel	rebel_sergeant	rebel_trooper	snorbal	object/mobile/beast_master/bm_snorbal_mount.iff	object/intangible/pet/snorbal_hue.iff
 naboo	imperial	stormtrooper_squad_leader	stormtrooper	dewback	object/mobile/dewback_hue.iff	object/intangible/pet/dewback_hue.iff
 naboo	rebel	rebel_sergeant	rebel_trooper	falumpaset	object/mobile/falumpaset_hue.iff	object/intangible/pet/falumpaset_hue.iff
 rori	imperial	stormtrooper_squad_leader	stormtrooper	dewback	object/mobile/dewback_hue.iff	object/intangible/pet/dewback_hue.iff
@@ -17,6 +17,6 @@ rori	rebel	rebel_sergeant	rebel_trooper	kaadu	object/mobile/kaadu_hue.iff	object
 talus	imperial	stormtrooper_squad_leader	stormtrooper	dewback	object/mobile/dewback_hue.iff	object/intangible/pet/dewback_hue.iff
 talus	rebel	rebel_sergeant	rebel_trooper	falumpaset	object/mobile/falumpaset_hue.iff	object/intangible/pet/falumpaset_hue.iff
 tatooine	imperial	stormtrooper_squad_leader	sand_trooper	dewback	object/mobile/dewback_hue.iff	object/intangible/pet/dewback_hue.iff
-tatooine	rebel	rebel_sergeant	rebel_trooper	eopie	object/mobile/eopie_hue.iff	object/intangible/pet/eopie_hue.iff
+tatooine	rebel	rebel_sergeant	rebel_trooper	eopie	object/mobile/beast_master/bm_eopie.iff	object/intangible/pet/eopie_hue.iff
 yavin4	imperial	stormtrooper_squad_leader	stormtrooper	dewback	object/mobile/dewback_hue.iff	object/intangible/pet/dewback_hue.iff
 yavin4	rebel	rebel_sergeant	rebel_trooper	carrion_spat	object/mobile/carrion_spat_hue.iff	object/intangible/pet/carrion_spat_hue.iff
