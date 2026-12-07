@@ -1310,7 +1310,9 @@ public class squad_coordinator extends script.base_script
         {
             return;
         }
-        if (getGameTime() - utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_SINCE) >= FORMATION_HOLD_SECONDS)
+        if (getGameTime() - utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_SINCE) >= FORMATION_HOLD_SECONDS
+                && (!utils.hasScriptVar(self, SCRIPTVAR_FORMATION_HELD)
+                    || utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING) || !allEscortsInFormation(self)))
         {
             // Column precedent: release a blocked formation, then allow 30s of
             // progress before another hold. Never bypass combat/recovery/casualty.
@@ -1320,6 +1322,13 @@ public class squad_coordinator extends script.base_script
             for (int role = 1; role < heldMembers.length; role++)
             {
                 detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, heldMembers[role], role));
+                location offset = formationOffset(self, role);
+                if (usesGuideTrail(self) && escortSlotDistance(self, heldMembers[role], role)
+                        > squad_member.formationRecoverDistance(self, offset.z))
+                {
+                    squad_member.escortRecoveryEvent(heldMembers[role], self, "escortLost", "holdTimeout", "stillSeparated",
+                            guideTrailSlot(self, heldMembers[0], -offset.z, offset.x));
+                }
             }
             squad_monitor.event(self, "formationHoldTimeout", detail);
             utils.setScriptVar(self, SCRIPTVAR_FORMATION_HOLD_COOLDOWN, getGameTime() + 30);
@@ -1632,25 +1641,38 @@ public class squad_coordinator extends script.base_script
         return null;
     }
 
-    public static float trailProjection(location[] trail, location at)
+    public static float trailProjection(location[] trail, location at, float back, float side)
     {
-        float along = 0.0f, best = Float.MAX_VALUE, result = 0.0f;
-        for (int i = trail.length - 1; i > 0; i--)
+        float best = Float.MAX_VALUE, bestPhase = Float.MAX_VALUE, result = back;
+        // First find the closest OFFSET rail, then choose the phase nearest this
+        // role's slot among near-equal candidates. A centreline crossing is not
+        // evidence that an escort standing on its own slot is a lap behind.
+        for (int pass = 0; pass < 2; pass++)
         {
-            location a = trail[i], b = trail[i - 1];
-            float dx = b.x - a.x, dz = b.z - a.z, squared = dx * dx + dz * dz;
-            float fraction = squared > 0 ? Math.max(0, Math.min(1,
-                    ((at.x - a.x) * dx + (at.z - a.z) * dz) / squared)) : 0;
-            float x = at.x - a.x - fraction * dx, z = at.z - a.z - fraction * dz;
-            float error = (float)Math.sqrt(x * x + z * z);
-            // Search newest first. On retraced/overlapping laps, centimetres of
-            // sampling noise must not select a whole older lap as "lag".
-            if (error + 0.25f < best)
+            float along = 0;
+            for (int i = trail.length - 1; i > 0; i--)
             {
-                best = error;
-                result = along + (float)Math.sqrt(squared) * fraction;
+                location a = trail[i], b = trail[i - 1];
+                float dx = b.x - a.x, dz = b.z - a.z, squared = dx * dx + dz * dz;
+                float step = (float)Math.sqrt(squared);
+                float ax = a.x - (step > 0 ? dz * side / step : 0);
+                float az = a.z + (step > 0 ? dx * side / step : 0);
+                float fraction = squared > 0 ? Math.max(0, Math.min(1,
+                        ((at.x - ax) * dx + (at.z - az) * dz) / squared)) : 0;
+                float x = at.x - ax - fraction * dx, z = at.z - az - fraction * dz;
+                float error = (float)Math.sqrt(x * x + z * z);
+                float projected = along + step * fraction;
+                if (pass == 0)
+                {
+                    best = Math.min(best, error);
+                }
+                else if (error <= best + 0.25f && Math.abs(projected - back) < bestPhase)
+                {
+                    bestPhase = Math.abs(projected - back);
+                    result = projected;
+                }
+                along += step;
             }
-            along += (float)Math.sqrt(squared);
         }
         return result;
     }
@@ -1678,13 +1700,18 @@ public class squad_coordinator extends script.base_script
     {
         location[] trail = recordFormationTrail(coordinator, leader);
         location at = getLocation(escort);
-        if (trailSlot(trail, back, side) == null || !squad_member.sameSpace(at, getLocation(leader)))
+        location ideal = trailSlot(trail, back, side);
+        if (ideal == null || !squad_member.sameSpace(at, getLocation(leader)))
         {
             return null; // Warm-up after departure/reload/jump: let real history open.
         }
-        float projected = trailProjection(trail, at);
         int token = utils.getIntScriptVar(coordinator, SCRIPTVAR_FORMATION_HOLD_TOKEN);
         boolean held = token > 0;
+        if (held && squad_member.groundFormationDistance(at, ideal) <= squad_member.FORMATION_RECOVER_DISTANCE)
+        {
+            return ideal; // Never steer a recovered escort around old history.
+        }
+        float projected = trailProjection(trail, at, back, side);
         if (!held && projected < back - GUIDE_LOOK_AHEAD)
         {
             return null; // Ahead: let the leader open the gap, do not turn around.

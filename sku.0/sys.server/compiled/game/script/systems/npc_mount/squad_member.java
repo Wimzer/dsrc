@@ -69,6 +69,10 @@ public class squad_member extends script.base_script
     public static final String SCRIPTVAR_TRAIL = PREFIX + "trail";
     public static final String SCRIPTVAR_TRAIL_OFFSET = PREFIX + "trailOffset";
     public static final String SCRIPTVAR_GUIDE_GOAL = PREFIX + "guideGoal";
+    public static final String ESCORT_RECOVERY = PREFIX + "escortRecovery";
+    public static final String ESCORT_PATH_FAILED = PREFIX + "escortPathFailed";
+    public static final int ESCORT_TRAIL_SECONDS = 10;
+    public static final int ESCORT_RECOVERY_SECONDS = 40;
     public static final int TRAIL_POINTS = 48;
     public static final float TRAIL_SPACING = 1.0f;
     public static final float TRAIL_RESET_JUMP = 15.0f;
@@ -1279,17 +1283,31 @@ public class squad_member extends script.base_script
         {
             return Float.MAX_VALUE;
         }
+        float gap = formationGap(leader, escort, offsetX, offsetZ);
+        if (gap <= formationRecoverDistance(coordinator, offsetZ))
+        {
+            return gap; // Physical agreement with this slot outranks an ambiguous projection.
+        }
         // Column precedent: positive phase lag or cross-track error, not distance
         // to a rigid ideal point. Being ahead on an inside bend is not separation.
-        float back = squad_coordinator.trailProjection(trail, at);
+        float back = squad_coordinator.trailProjection(trail, at, -offsetZ, offsetX);
         location onRail = squad_coordinator.trailSlot(trail, back, offsetX);
-        return onRail == null ? Float.MAX_VALUE : Math.max(Math.max(0, back + offsetZ), groundFormationDistance(at, onRail));
+        return onRail == null ? gap : Math.min(gap, Math.max(Math.max(0, back + offsetZ), groundFormationDistance(at, onRail)));
     }
 
     public static void steerGuideTrail(obj_id actor, obj_id coordinator, obj_id leader, float side, float rear) throws InterruptedException
     {
+        if (!guideEscortActive(actor, coordinator, leader))
+        {
+            clearEscortRecovery(actor);
+            return;
+        }
         location target = squad_coordinator.guideTrailGoal(coordinator, leader, actor, -rear, side);
         location at = getLocation(actor);
+        if (recoverGuideEscort(actor, coordinator, leader, side, rear, target))
+        {
+            return;
+        }
         if (target == null || utils.getIntScriptVar(coordinator, squad_coordinator.SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0
                 && sameSpace(at, target) && groundFormationDistance(at, target) < 0.25f)
         {
@@ -1311,6 +1329,155 @@ public class squad_member extends script.base_script
             pathTo(actor, target);
             utils.setScriptVar(actor, SCRIPTVAR_GUIDE_GOAL, new location(target));
         }
+    }
+
+    public static boolean guideEscortActive(obj_id actor, obj_id coordinator, obj_id leader) throws InterruptedException
+    {
+        if (!managed(actor) || !squad_coordinator.usesGuideTrail(coordinator) || !isIdValid(leader) || !exists(leader)
+                || isDead(actor) || isDead(leader) || ai_lib.isIncapacitated(actor) || ai_lib.isIncapacitated(leader)
+                || ai_lib.isInCombat(actor) || ai_lib.isInCombat(leader) || aiIsTethered(actor) || aiIsTethered(leader))
+        {
+            return false;
+        }
+        int role = getIntObjVar(actor, OBJVAR_ROLE), generation = getIntObjVar(coordinator, squad_coordinator.OBJVAR_GENERATION);
+        int state = getIntObjVar(coordinator, squad_coordinator.OBJVAR_STATE);
+        obj_id[] current = getObjIdArrayObjVar(coordinator, squad_coordinator.OBJVAR_MEMBERS);
+        return (state == squad_state.DEPARTING || state == squad_state.PATROLLING)
+                && !getBooleanObjVar(coordinator, squad_coordinator.OBJVAR_CASUALTY)
+                && getIntObjVar(coordinator, squad_coordinator.OBJVAR_COMBAT_MASK) == 0
+                && getIntObjVar(coordinator, squad_coordinator.OBJVAR_RECOVERY_MASK) == 0
+                && generation > 0 && getIntObjVar(actor, OBJVAR_GENERATION) == generation
+                && getIntObjVar(actor, OBJVAR_PERMISSION) == generation
+                && getIntObjVar(actor, OBJVAR_EPOCH) == getIntObjVar(coordinator, squad_coordinator.OBJVAR_EPOCH)
+                && current != null && role > 0 && role < current.length && current[role] == actor && current[0] == leader
+                && getObjIdObjVar(actor, OBJVAR_COORDINATOR) == coordinator
+                && sameSpace(getLocation(actor), getLocation(leader));
+    }
+
+    public static void escortRecoveryEvent(obj_id actor, obj_id coordinator, String event, String stage, String reason, location target) throws InterruptedException
+    {
+        squad_monitor.event(coordinator, event, "role=" + getIntObjVar(actor, OBJVAR_ROLE)
+                + " stage=" + stage + " reason=" + reason + " " + squad_monitor.where("actor", actor)
+                + " targetX=" + (target == null ? "none" : squad_monitor.tenth(target.x))
+                + " targetY=" + (target == null ? "none" : squad_monitor.tenth(target.y))
+                + " targetZ=" + (target == null ? "none" : squad_monitor.tenth(target.z)));
+    }
+
+    public static void clearEscortRecovery(obj_id actor) throws InterruptedException
+    {
+        utils.removeScriptVar(actor, ESCORT_RECOVERY);
+        utils.removeScriptVar(actor, ESCORT_PATH_FAILED);
+    }
+
+    public static boolean recoverGuideEscort(obj_id actor, obj_id coordinator, obj_id leader, float side, float rear, location trailGoal) throws InterruptedException
+    {
+        if (getIntObjVar(coordinator, squad_coordinator.OBJVAR_STATE) != squad_state.PATROLLING)
+        {
+            clearEscortRecovery(actor);
+            return false;
+        }
+        location ideal = squad_coordinator.guideTrailSlot(coordinator, leader, -rear, side);
+        if (ideal == null)
+        {
+            clearEscortRecovery(actor);
+            return false;
+        }
+        int now = getGameTime();
+        String stamp = leader + ":" + getIntObjVar(actor, OBJVAR_EPOCH) + ":" + getIntObjVar(actor, OBJVAR_GENERATION);
+        dictionary recovery = utils.getDictionaryScriptVar(actor, ESCORT_RECOVERY);
+        if (recovery == null || !stamp.equals(recovery.getString("stamp")))
+        {
+            recovery = new dictionary();
+            recovery.put("stamp", stamp);
+            recovery.put("best", formationGap(leader, actor, side, rear));
+            recovery.put("progressAt", now);
+        }
+        float gap = formationGap(leader, actor, side, rear);
+        int stage = recovery.getInt("stage");
+        if (gap <= formationRecoverDistance(coordinator, rear))
+        {
+            if (stage > 0)
+            {
+                escortRecoveryEvent(actor, coordinator, "escortRecover", "joined", "inSlot", ideal);
+            }
+            clearEscortRecovery(actor);
+            return false;
+        }
+        if (gap < recovery.getFloat("best") - 0.5f)
+        {
+            recovery.put("best", gap);
+            recovery.put("progressAt", now);
+        }
+        // Native callbacks have no epoch/target token: consume only on a later
+        // check, outside endBehavior, and only when physically idle or stagnant.
+        boolean failed = utils.hasScriptVar(actor, ESCORT_PATH_FAILED)
+                && (aiGetMovementState(actor) == MOVEMENT_IDLE || now - recovery.getInt("progressAt") >= 6);
+        utils.removeScriptVar(actor, ESCORT_PATH_FAILED);
+        if (stage == 0 && (gap >= Math.max(20.0f, 2 * formationAlertDistance(coordinator, rear))
+                || failed || gap > formationAlertDistance(coordinator, rear) && now - recovery.getInt("progressAt") >= 6))
+        {
+            stage = 1;
+            recovery.put("stage", stage);
+            recovery.put("since", now);
+            recovery.put("stageSince", now);
+            recovery.put("lastOrder", now - 3);
+            escortRecoveryEvent(actor, coordinator, "escortRecover", "trail", failed ? "pathNotFound" : "separated", trailGoal);
+        }
+        if (stage == 0)
+        {
+            utils.setScriptVar(actor, ESCORT_RECOVERY, recovery);
+            return false;
+        }
+        if (stage == 1 && (failed || now - recovery.getInt("stageSince") >= ESCORT_TRAIL_SECONDS
+                || now - recovery.getInt("progressAt") >= 6))
+        {
+            stage = 2;
+            recovery.put("stage", stage);
+            recovery.put("stageSince", now);
+            recovery.put("lastOrder", now - 3);
+            escortRecoveryEvent(actor, coordinator, "escortRecover", "direct", failed ? "pathNotFound" : "trailBudget", ideal);
+        }
+        if (stage < 3 && now - recovery.getInt("since") >= ESCORT_RECOVERY_SECONDS)
+        {
+            stage = 3;
+            recovery.put("stage", stage);
+            recovery.put("lastOrder", now - 5);
+            escortRecoveryEvent(actor, coordinator, "escortLost", "stock", "recoveryExhausted", ideal);
+        }
+        if (stage == 3)
+        {
+            // Last resort only: retain the stock follow movement and its stuck
+            // handling, rather than restarting its avoidance timer every second.
+            if (aiGetMovementState(actor) != MOVEMENT_FOLLOW && now - recovery.getInt("lastOrder") >= 5)
+            {
+                location offset = new location();
+                offset.x = side;
+                offset.z = rear;
+                setMovementWalk(actor);
+                follow(actor, leader, offset);
+                recovery.put("lastOrder", now);
+                escortRecoveryEvent(actor, coordinator, "escortRecover", "stock", "boundedFallback", ideal);
+            }
+        }
+        else
+        {
+            location goal = stage == 2 || trailGoal == null ? ideal : trailGoal;
+            location previous = recovery.getLocation("target");
+            if (previous == null || groundFormationDistance(previous, goal) >= 0.25f
+                    || now - recovery.getInt("lastOrder") >= 3)
+            {
+                // Finite attempts before stock stuck recovery. Renewing a
+                // blocked attempt also prevents the default 10s avoidance warp
+                // from becoming the first recovery action.
+                stop(actor);
+                setMovementWalk(actor);
+                pathTo(actor, goal);
+                recovery.put("target", new location(goal));
+                recovery.put("lastOrder", now);
+            }
+        }
+        utils.setScriptVar(actor, ESCORT_RECOVERY, recovery);
+        return true;
     }
 
     public static float groundFormationDistance(location first, location second)
@@ -1411,6 +1578,7 @@ public class squad_member extends script.base_script
 
     public void stopFormationChecks(obj_id actor) throws InterruptedException
     {
+        clearEscortRecovery(actor);
         utils.removeScriptVar(actor, SCRIPTVAR_GUIDE_GOAL);
         utils.removeScriptVar(actor, squad_coordinator.GUIDE_HOLD_BACK);
         utils.removeScriptVar(actor, squad_coordinator.GUIDE_HOLD_HEAD);
@@ -1501,6 +1669,14 @@ public class squad_member extends script.base_script
             // reconcile position/idle state and enforce the bounded return.
             return SCRIPT_CONTINUE;
         }
+        obj_id coordinator = getObjIdObjVar(self, OBJVAR_COORDINATOR);
+        obj_id leader = getObjIdObjVar(self, OBJVAR_FOLLOW_TARGET);
+        if (guideEscortActive(self, coordinator, leader)
+                && utils.hasScriptVar(self, SCRIPTVAR_FORMATION_ACTIVE_SEQUENCE))
+        {
+            utils.setScriptVar(self, ESCORT_PATH_FAILED, 1);
+            return SCRIPT_CONTINUE; // The bounded formation chain owns the retry.
+        }
         patrolDiagnostic(self, "pathNotFound");
         if (currentMoveCommand(self))
         {
@@ -1567,6 +1743,11 @@ public class squad_member extends script.base_script
         if (mounted_sandtrooper.scoutRecoveryActive(self))
         {
             return SCRIPT_CONTINUE;
+        }
+        if (guideEscortActive(self, getObjIdObjVar(self, OBJVAR_COORDINATOR), getObjIdObjVar(self, OBJVAR_FOLLOW_TARGET))
+                && utils.hasScriptVar(self, SCRIPTVAR_FORMATION_ACTIVE_SEQUENCE))
+        {
+            return SCRIPT_CONTINUE; // Do not turn every failed path into a calmReady/repath storm.
         }
         if (getIntObjVar(self, OBJVAR_PATROL_EPOCH) > 0)
         {
