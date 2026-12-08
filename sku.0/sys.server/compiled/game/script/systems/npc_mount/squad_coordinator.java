@@ -1733,18 +1733,6 @@ public class squad_coordinator extends script.base_script
         return true;
     }
 
-    public static final class GuideTrailGoal
-    {
-        public final location target;
-        public final float refreshDistance;
-
-        public GuideTrailGoal(location target, float refreshDistance)
-        {
-            this.target = target;
-            this.refreshDistance = refreshDistance;
-        }
-    }
-
     public static boolean guideChordFits(location[] trail, float start, float end, float side,
             float maxDeviation, boolean inwardOnly) throws InterruptedException
     {
@@ -1783,8 +1771,12 @@ public class squad_coordinator extends script.base_script
         return true;
     }
 
-    public static GuideTrailGoal guideTrailGoal(obj_id coordinator, obj_id leader, obj_id escort, float back, float side) throws InterruptedException
+    // Report the refresh distance through a primitive output slot. The SWG
+    // script loader eagerly instantiates script-package helper classes.
+    public static location guideTrailGoal(obj_id coordinator, obj_id leader, obj_id escort, float back, float side,
+            float[] refreshDistance) throws InterruptedException
     {
+        refreshDistance[0] = GUIDE_LOOK_AHEAD;
         location[] trail = recordFormationTrail(coordinator, leader);
         location at = getLocation(escort);
         location ideal = trailSlot(trail, back, side);
@@ -1796,7 +1788,7 @@ public class squad_coordinator extends script.base_script
         boolean held = token > 0;
         if (held && squad_member.groundFormationDistance(at, ideal) <= squad_member.formationRecoverDistance(coordinator, -back))
         {
-            return new GuideTrailGoal(ideal, GUIDE_LOOK_AHEAD); // Never steer a recovered escort around old history.
+            return ideal; // Never steer a recovered escort around old history.
         }
         float projected = trailProjection(trail, at, back, side);
         float lookAhead = held ? GUIDE_LOOK_AHEAD : GUIDE_CRUISE_LOOK_AHEAD;
@@ -1811,7 +1803,6 @@ public class squad_coordinator extends script.base_script
         // two-pair slots. Keep long native paths for catch-up, but cap their
         // endpoint only half a metre ahead of the continuously moving slot.
         float cruiseLead = held ? GUIDE_LOOK_AHEAD : 0.5f;
-        float refreshDistance = GUIDE_LOOK_AHEAD;
         float targetBack = Math.max(back - cruiseLead, projected - lookAhead);
         if (!held)
         {
@@ -1824,7 +1815,7 @@ public class squad_coordinator extends script.base_script
                         ? bendTarget : Math.max(back - cruiseLead, projected - GUIDE_LOOK_AHEAD);
                 // A short chord on a bend can still have useful walking left.
                 // Don't replace it at every check and repeatedly pay for a path search.
-                refreshDistance = 1.25f;
+                refreshDistance[0] = 1.25f;
             }
         }
         if (held)
@@ -1858,9 +1849,9 @@ public class squad_coordinator extends script.base_script
             utils.setScriptVar(escort, GUIDE_HOLD_STAMP, stamp);
             utils.setScriptVar(escort, GUIDE_HOLD_HEAD, new location(head));
             utils.setScriptVar(escort, GUIDE_HOLD_BACK, targetBack);
-            return new GuideTrailGoal(goal, refreshDistance);
+            return goal;
         }
-        return new GuideTrailGoal(trailSlot(trail, targetBack, side), refreshDistance);
+        return trailSlot(trail, targetBack, side);
     }
 
     public int roleForActor(obj_id self, obj_id actor) throws InterruptedException
