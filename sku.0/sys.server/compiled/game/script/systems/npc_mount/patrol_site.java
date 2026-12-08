@@ -3,6 +3,7 @@ package script.systems.npc_mount;
 import script.*;
 import script.library.ai_lib;
 import script.library.callable;
+import script.library.chat;
 import script.library.create;
 import script.library.gcw;
 import script.library.utils;
@@ -98,7 +99,27 @@ public class patrol_site extends squad_coordinator
             // Refresh table selection on reload too; the heartbeat still owns calm replacement.
             controllingFaction(self);
         }
+        equipMembers(self); // Adopt groups created before the stock equip helper was added.
         activateSquad(self);
+    }
+
+    public void equipMembers(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(self, squad_binding.SITE_ACTORS);
+        if (actors == null)
+        {
+            return;
+        }
+        for (obj_id actor : actors)
+        {
+            // create already initializes this row's primary/secondary weapons.
+            // The stock helper equips its primary at spawn/reload without combat.
+            // Do not recreate weapons or attach equipment behavior to the mount.
+            if (living(actor) && squad_binding.siteMember(actor) && !hasScript(actor, "ai.equip_weapon"))
+            {
+                attachScript(actor, "ai.equip_weapon");
+            }
+        }
     }
 
     public int siteRow(obj_id self) throws InterruptedException
@@ -352,6 +373,7 @@ public class patrol_site extends squad_coordinator
             attachScript(actor, "systems.npc_mount.squad_member");
         }
         attachScript(leader, "systems.npc_mount.mounted_sandtrooper");
+        equipMembers(self);
         utils.setScriptVar(self, ROSTER_MASK, (1 << actors.length) - 1);
         utils.removeScriptVar(self, ROSTER_PENDING);
         squad_monitor.event(self, "siteSpawn", "faction=" + faction + " members=" + actors.length + " generation=" + generation);
@@ -594,6 +616,36 @@ public class patrol_site extends squad_coordinator
         }
     }
 
+    public String testName(obj_id self) throws InterruptedException
+    {
+        int row = siteRow(self);
+        if (row < 0)
+        {
+            return "";
+        }
+        String city = dataTableGetString(SITES, row, "city");
+        String[] words = city.split("_");
+        String readable = "";
+        for (String word : words)
+        {
+            if (word.length() > 0)
+            {
+                readable += (readable.length() == 0 ? "" : " ")
+                        + word.substring(0, 1).toUpperCase() + word.substring(1);
+            }
+        }
+        String route = dataTableGetString(SITES, row, "route");
+        int cityEnd = route.indexOf(city + "_");
+        String district = cityEnd < 0 ? route : route.substring(cityEnd + city.length() + 1);
+        int separator = district.indexOf("_");
+        if (separator >= 0)
+        {
+            district = district.substring(0, separator);
+        }
+        return "[Patrol] " + readable + " " + (dataTableGetInt(SITES, row, "groupIndex") + 1)
+                + " - " + district + " (" + self + ")";
+    }
+
     public int squadMonitorHeartbeat(obj_id self, dictionary p) throws InterruptedException
     {
         if (!squad_monitor.current(self, p))
@@ -605,6 +657,20 @@ public class patrol_site extends squad_coordinator
         {
             messageTo(self, squad_monitor.HEARTBEAT, p, squad_monitor.HEARTBEAT_SECONDS, false);
             return SCRIPT_CONTINUE;
+        }
+        if (squad_monitor.SQUAD_NAME_CHAT)
+        {
+            int ticks = (p.getInt("squadNameTicks") + 1) % 6;
+            p.put("squadNameTicks", ticks);
+            obj_id leader = members(self)[squad_state.ROLE_LEADER];
+            if (ticks == 0 && validMountedLeader(leader))
+            {
+                String name = testName(self);
+                if (name.length() > 0)
+                {
+                    chat.chat(leader, name);
+                }
+            }
         }
         return super.squadMonitorHeartbeat(self, p);
     }

@@ -1635,6 +1635,17 @@ public class squad_coordinator extends script.base_script
             trail = grown;
         }
         utils.setScriptVar(coordinator, SHARED_TRAIL, trail);
+        // Keep the stored one-metre history, but include the actual live head
+        // in this sample. Otherwise sub-metre movement leaves every slot frozen
+        // until the next history point, then jumps it by a full metre.
+        location head = trail[trail.length - 1];
+        if (squad_member.groundFormationDistance(head, here) > 0.001f)
+        {
+            location[] live = new location[trail.length + 1];
+            System.arraycopy(trail, 0, live, 0, trail.length);
+            live[trail.length] = new location(here);
+            return live;
+        }
         return trail;
     }
 
@@ -1746,7 +1757,11 @@ public class squad_coordinator extends script.base_script
         // Cruise goals leave room to retain a native path across checks, rather
         // than replacing its async path search every second. Held/recovery
         // cursors retain the short steps and exact slot below.
-        float targetBack = Math.max(back - GUIDE_LOOK_AHEAD, projected - lookAhead);
+        // The old three-metre cruise lead deliberately walked past the actual
+        // two-pair slots. Keep long native paths for catch-up, but cap their
+        // endpoint only half a metre ahead of the continuously moving slot.
+        float cruiseLead = held ? GUIDE_LOOK_AHEAD : 0.5f;
+        float targetBack = Math.max(back - cruiseLead, projected - lookAhead);
         if (!held)
         {
             // Longer cruise goals are for straight trail only. Preserve the
@@ -1764,7 +1779,7 @@ public class squad_coordinator extends script.base_script
             }
             if (!straight)
             {
-                targetBack = Math.max(back - GUIDE_LOOK_AHEAD, projected - GUIDE_LOOK_AHEAD);
+                targetBack = Math.max(back - cruiseLead, projected - GUIDE_LOOK_AHEAD);
             }
         }
         if (held)

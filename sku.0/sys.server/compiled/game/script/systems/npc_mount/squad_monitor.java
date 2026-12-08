@@ -17,6 +17,8 @@ public class squad_monitor extends script.base_script
     // Temporary planet-wide testing messages every sixth heartbeat (30 s).
     // Set false to disable broadcasts without changing the existing heartbeat.
     public static final boolean TEST_BROADCAST = false;
+    // Temporary nearby test identity every sixth existing site heartbeat (30 s).
+    public static final boolean SQUAD_NAME_CHAT = true;
     // Unobserved AI hibernates and stops moving.  Keep squad actors active for this long
     // after they were last observed, as npc/cb_deflarian_courier.java does for its route.
     public static final float HIBERNATION_DELAY = 5.0f * 24.0f * 60.0f * 60.0f;
