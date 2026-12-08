@@ -78,11 +78,6 @@ public class squad_member extends script.base_script
     public static final float TRAIL_SPACING = 1.0f;
     public static final float TRAIL_RESET_JUMP = 15.0f;
     public static final float TRAIL_RESTEER = 0.75f;
-    // Escorts break into a run to regain their slot behind a full-walk leader,
-    // then walk again once close. The gap between the two avoids toggling.
-    public static final String SCRIPTVAR_CATCHUP_RUN = PREFIX + "catchupRun";
-    public static final float CATCHUP_RUN_DISTANCE = 2.0f;
-    public static final float CATCHUP_WALK_DISTANCE = 1.25f;
     public static final float FORMATION_RECOVER_DISTANCE = 1.5f;
     public static final int FORMATION_ALERT_SECONDS = 2;
     public static final String FORMATION_SPEECH = "Out of formation, regroup";
@@ -1005,7 +1000,7 @@ public class squad_member extends script.base_script
                 && getFloatObjVar(actor, OBJVAR_FOLLOW_X) == offsetX
                 && getFloatObjVar(actor, OBJVAR_FOLLOW_Z) == offsetZ;
         setObjVar(actor, OBJVAR_PERMISSION, generation);
-        setCatchupPace(actor, false);
+        setMovementWalk(actor);
         obj_id coordinator = getObjIdObjVar(actor, OBJVAR_COORDINATOR);
         if (squad_coordinator.usesGuideTrail(coordinator))
         {
@@ -1373,9 +1368,6 @@ public class squad_member extends script.base_script
             utils.removeScriptVar(actor, SCRIPTVAR_GUIDE_GOAL);
             return;
         }
-        float lag = formationSeparation(leader, actor, side, rear);
-        setCatchupPace(actor, lag > (utils.hasScriptVar(actor, SCRIPTVAR_CATCHUP_RUN)
-                ? CATCHUP_WALK_DISTANCE : CATCHUP_RUN_DISTANCE));
         location previous = utils.getLocationScriptVar(actor, SCRIPTVAR_GUIDE_GOAL);
         boolean held = utils.getIntScriptVar(coordinator, squad_coordinator.SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0;
         if (previous == null || aiGetMovementState(actor) != MOVEMENT_MOVE
@@ -1391,22 +1383,6 @@ public class squad_member extends script.base_script
             }
             pathTo(actor, target);
             utils.setScriptVar(actor, SCRIPTVAR_GUIDE_GOAL, new location(target));
-        }
-    }
-
-    // Applied on every check: combat and other owners may change the native
-    // walk/run flag, so the scriptvar is hysteresis memory, not the truth.
-    public static void setCatchupPace(obj_id actor, boolean run) throws InterruptedException
-    {
-        if (run)
-        {
-            setMovementRun(actor);
-            utils.setScriptVar(actor, SCRIPTVAR_CATCHUP_RUN, 1);
-        }
-        else
-        {
-            setMovementWalk(actor);
-            utils.removeScriptVar(actor, SCRIPTVAR_CATCHUP_RUN);
         }
     }
 
@@ -1566,7 +1542,7 @@ public class squad_member extends script.base_script
                 location offset = new location();
                 offset.x = side;
                 offset.z = rear;
-                setCatchupPace(actor, false);
+                setMovementWalk(actor);
                 follow(actor, leader, offset);
                 recovery.put("lastOrder", now);
                 escortRecoveryEvent(actor, coordinator, "escortRecover", "stock", "boundedFallback", ideal);
@@ -1594,7 +1570,7 @@ public class squad_member extends script.base_script
                 {
                     stop(actor);
                 }
-                setCatchupPace(actor, true); // A lost escort hurries back.
+                setMovementWalk(actor);
                 pathTo(actor, goal);
                 recovery.put("target", new location(goal));
                 recovery.put("lastOrder", now);
