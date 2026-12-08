@@ -38,9 +38,14 @@ public class squad_coordinator extends script.base_script
     public static final float GUIDE_CRUISE_LOOK_AHEAD = 6.0f;
     public static final float GUIDE_HOLD_STEP = 1.0f;
 
+    // User decision 2026-12-08: four-escort squads use stock native follow with
+    // fixed leader-relative slots (as Restuss squads and the accepted PoC), which
+    // the engine steers every update. The guide-trail path remains for comparison.
+    public static final boolean GUIDE_TRAIL_ESCORTS = false;
+
     public static boolean usesGuideTrail(obj_id coordinator) throws InterruptedException
     {
-        return isIdValid(coordinator) && exists(coordinator) && memberCount(coordinator) > 3;
+        return GUIDE_TRAIL_ESCORTS && isIdValid(coordinator) && exists(coordinator) && memberCount(coordinator) > 3;
     }
 
     public static int memberCount(obj_id coordinator) throws InterruptedException
@@ -1590,7 +1595,7 @@ public class squad_coordinator extends script.base_script
         else
         {
             int pair = (role + 1) / 2;
-            offset.x = (role % 2 == 1 ? -lateral : lateral) * (usesGuideTrail(coordinator) ? 1 : pair);
+            offset.x = (role % 2 == 1 ? -lateral : lateral) * (memberCount(coordinator) > 3 ? 1 : pair);
             float rowSpacing = hasObjVar(coordinator, PREFIX + "rowSpacing")
                     ? getFloatObjVar(coordinator, PREFIX + "rowSpacing") : rear;
             offset.z = -rear - (pair - 1) * rowSpacing;
