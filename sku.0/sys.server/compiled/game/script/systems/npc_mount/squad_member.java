@@ -1458,7 +1458,11 @@ public class squad_member extends script.base_script
         float gap = formationSeparation(leader, actor, side, rear);
         int stage = recovery.getInt("stage");
         boolean newStage = false;
-        if (gap <= formationRecoverDistance(coordinator, rear))
+        boolean stockObstacleSite = hasObjVar(coordinator, "npcMountPatrol.site")
+                && getIntObjVar(coordinator, "npcMountPatrol.stockObstacles") == 1;
+        boolean stockObstacleFailure = stockObstacleSite && utils.hasScriptVar(actor, ESCORT_PATH_FAILED)
+                && aiGetMovementState(actor) == MOVEMENT_IDLE;
+        if (gap <= formationRecoverDistance(coordinator, rear) && !stockObstacleFailure)
         {
             if (stage > 0)
             {
@@ -1499,6 +1503,17 @@ public class squad_member extends script.base_script
         {
             utils.setScriptVar(actor, ESCORT_RECOVERY, recovery);
             return false;
+        }
+        if (stage < 3 && stockObstacleSite)
+        {
+            // pathTo validates/builds a new path, unlike stock follow. Repeating
+            // a rejected flora/geometry target can undo all recovery progress.
+            // Opted-in sites use the existing stock fallback immediately, while
+            // still measuring real separation and retaining the hold timeout.
+            stage = 3;
+            recovery.put("stage", stage);
+            recovery.put("lastOrder", now - 5);
+            escortRecoveryEvent(actor, coordinator, "escortRecover", "stock", "siteStockObstacles", ideal);
         }
         if (stage == 1 && (failed || now - recovery.getInt("stageSince") >= ESCORT_TRAIL_SECONDS
                 || now - recovery.getInt("progressAt") >= 6))
@@ -1763,6 +1778,14 @@ public class squad_member extends script.base_script
                 && utils.hasScriptVar(self, SCRIPTVAR_FORMATION_ACTIVE_SEQUENCE))
         {
             utils.setScriptVar(self, ESCORT_PATH_FAILED, 1);
+            if (hasObjVar(coordinator, "npcMountPatrol.site")
+                    && getIntObjVar(coordinator, "npcMountPatrol.stockObstacles") == 1)
+            {
+                // ai.ai's lower-priority callback warps calm actors home.
+                // Keep this failed escort in place; its versioned check owns
+                // recovery after native endBehavior, not during this callback.
+                return SCRIPT_OVERRIDE;
+            }
             return SCRIPT_CONTINUE; // The bounded formation chain owns the retry.
         }
         patrolDiagnostic(self, "pathNotFound");
