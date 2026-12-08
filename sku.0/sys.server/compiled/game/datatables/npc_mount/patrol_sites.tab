@@ -22,7 +22,7 @@ tyrena_group_0	corellia	tyrena	lookup	1095749	tyrena_southwest_guild_streets_r01
 tyrena_group_1	corellia	tyrena	lookup	1095750	tyrena_northeast_bank_streets_r02	1	4	24	8.5	1.5	8.5	180		0	""	0
 kaadara_main_turning_bays_site	naboo	kaadara	lookup	1095732	naboo_kaadara_main_turning_bays_r3	0	4	24	8.5	1.5	8.5	180		0	""	0
 moenia_north_square_site	naboo	moenia	lookup	1095728	naboo_moenia_north_square_r60a	0	4	24	8.5	1.5	8.5	180		0	""	0
-moenia_northwest_port_site	naboo	moenia	lookup	1095729	naboo_moenia_western_starport_approach_r63a	1	4	24	8.5	1.5	8.5	180		0	""	0
+moenia_northwest_port_site	naboo	moenia	lookup	1095729	naboo_moenia_western_starport_approach_r64a	1	4	24	8.5	1.5	8.5	180		0	""	0
 keren_port_north_site	naboo	keren	lookup	1095730	naboo_keren_port_north_r56	0	4	24	8.5	1.5	8.5	180		0	""	0
 kor_vella_group_0	corellia	kor_vella	lookup	1095751	kor_vella_shuttle_hospital_frontage_r02	0	4	24	8.5	1.5	8.5	180		0	""	0
 lok_nyms_stronghold_group_0	lok	lok_nyms_stronghold	lookup	1095788	lok_nyms_stronghold_street_r02	0	4	24	8.5	1.5	8.5	180		0	""	0

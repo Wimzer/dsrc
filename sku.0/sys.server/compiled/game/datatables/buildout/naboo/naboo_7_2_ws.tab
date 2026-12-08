@@ -692,4 +692,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -5	0	object/tangible/spawning/static_npc/herald_naboo_narglatch_cave.iff	0	667.08	3	1244.23	1	0	0	0		$|
 1095721	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	704.0	4.17	1444.0	1	0	0	0	systems.npc_mount.survey_runner	$|
 1095728	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	744.005	4.2	1467.652	1	0	0	0	systems.npc_mount.patrol_site	$|
-1095729	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	457.0	3.24	1439.0	1	0	0	0	systems.npc_mount.patrol_site	$|
+1095729	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	474.75	2.935	1439.0	1	0	0	0	systems.npc_mount.patrol_site	$|
