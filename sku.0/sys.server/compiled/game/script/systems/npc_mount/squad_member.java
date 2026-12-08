@@ -1351,7 +1351,8 @@ public class squad_member extends script.base_script
             clearEscortRecovery(actor);
             return;
         }
-        location target = squad_coordinator.guideTrailGoal(coordinator, leader, actor, -rear, side);
+        squad_coordinator.GuideTrailGoal goal = squad_coordinator.guideTrailGoal(coordinator, leader, actor, -rear, side);
+        location target = goal == null ? null : goal.target;
         location at = getLocation(actor);
         if (recoverGuideEscort(actor, coordinator, leader, side, rear, target))
         {
@@ -1373,7 +1374,7 @@ public class squad_member extends script.base_script
                 || (held || !sameSpace(at, previous)
                     || groundFormationDistance(at, previous) > Math.max(squad_coordinator.GUIDE_LOOK_AHEAD * 1.2f + 0.1f,
                             groundFormationDistance(at, target) + 0.5f)
-                    || groundFormationDistance(at, previous) <= squad_coordinator.GUIDE_LOOK_AHEAD)
+                    || groundFormationDistance(at, previous) <= goal.refreshDistance)
                     && groundFormationDistance(previous, target) >= 0.25f)
         {
             if (hasSuspendedMovement(actor))
