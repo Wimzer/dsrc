@@ -65,6 +65,11 @@ public class squad_member extends script.base_script
     public static final float HANDSHAKE_DELAY = 1.0f;
     public static final float FORMATION_CHECK_DELAY = 1.0f;
     public static final float FORMATION_ALERT_DISTANCE = 3.0f;
+    // Four-escort stock-follow squads (user, 2026-12-08): like Restuss squads, the
+    // leader keeps walking while native follow closes turn swing; it only waits
+    // for an escort that is genuinely stranded, then resumes once it is close.
+    public static final float FOLLOW_SQUAD_ALERT_DISTANCE = 12.0f;
+    public static final float FOLLOW_SQUAD_RECOVER_DISTANCE = 4.0f;
     // Single file walks the leader's actual trail (user, 2026-11-16) instead of a slot fixed
     // to the leader's current heading, which swings through walls on every turn.
     public static final String SCRIPTVAR_TRAIL = PREFIX + "trail";
@@ -1311,12 +1316,20 @@ public class squad_member extends script.base_script
     {
         // Trail rows may stretch by their nominal spacing before stopping the
         // guide: 8.5m excess for the front pair, 17m for the rear pair.
-        return squad_coordinator.usesGuideTrail(coordinator) ? Math.max(6.0f, -offsetZ) : FORMATION_ALERT_DISTANCE;
+        if (squad_coordinator.usesGuideTrail(coordinator))
+        {
+            return Math.max(6.0f, -offsetZ);
+        }
+        return squad_coordinator.memberCount(coordinator) > 3 ? FOLLOW_SQUAD_ALERT_DISTANCE : FORMATION_ALERT_DISTANCE;
     }
 
     public static float formationRecoverDistance(obj_id coordinator, float offsetZ) throws InterruptedException
     {
-        return squad_coordinator.usesGuideTrail(coordinator) ? Math.max(3.0f, -offsetZ * 0.5f) : FORMATION_RECOVER_DISTANCE;
+        if (squad_coordinator.usesGuideTrail(coordinator))
+        {
+            return Math.max(3.0f, -offsetZ * 0.5f);
+        }
+        return squad_coordinator.memberCount(coordinator) > 3 ? FOLLOW_SQUAD_RECOVER_DISTANCE : FORMATION_RECOVER_DISTANCE;
     }
 
     public static float formationSeparation(obj_id leader, obj_id escort, float offsetX, float offsetZ) throws InterruptedException
