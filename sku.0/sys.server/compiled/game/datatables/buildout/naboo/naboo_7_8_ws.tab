@@ -923,5 +923,4 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 -5	0	object/tangible/spawning/static_npc/herald_biogenic_02.iff	0	998.69	-192	610.11	0	0	1	0		$|
 -6	0	object/tangible/spawning/static_npc/herald_naboo_imperial_weapon_research_facility.iff	0	1036.48	-192	590.76	0.6018150232	0	0.79863551	0		$|
 -8	0	object/tangible/npc/storyline_npc/imperial_coordinator_spawner.iff	0	1048	-192	530	0.707106781	0	0.707106781	0		$|
-1095723	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1113.0	-192.0	533.0	1	0	0	0	systems.npc_mount.survey_runner	$|
 1095732	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1068.4	-192.0	521.6	1	0	0	0	systems.npc_mount.patrol_site	$|

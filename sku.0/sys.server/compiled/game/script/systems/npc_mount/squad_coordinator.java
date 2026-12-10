@@ -5,13 +5,10 @@ import script.library.ai_lib;
 import script.library.chat;
 import script.library.utils;
 
-// Membership/state owner attached additively to the existing leader exterior
-// spawn egg.  The stock POI scripts remain the only creation/respawn owner.
+// Membership/state owner inherited by the city patrol site's spawn controller.
 public class squad_coordinator extends script.base_script
 {
-    public static final String TABLE = "datatables/npc_mount/squads.iff";
     public static final String ROUTE_TABLE = "datatables/npc_mount/patrol_routes.iff";
-    public static final String SECTION_TABLE = "datatables/npc_mount/formation_sections.iff";
     public static final String PREFIX = "npcMountSquad.coordinator.";
 
     public static final String OBJVAR_PROFILE = PREFIX + "profile";
@@ -29,25 +26,6 @@ public class squad_coordinator extends script.base_script
     public static final String OBJVAR_STATE = PREFIX + "state";
     public static final String OBJVAR_MEMBERS = PREFIX + "members";
     public static final String OBJVAR_MEMBER_COUNT = PREFIX + "memberCount";
-    // Four-escort sites select trail pairs through escortCount data. The absent/
-    // legacy three-member count keeps the original two-escort PoC contract.
-    public static final String SHARED_TRAIL = PREFIX + "guideTrail";
-    public static final String TRAIL_STAMP = PREFIX + "guideTrailStamp";
-    public static final int GUIDE_TRAIL_POINTS = 512;
-    public static final float GUIDE_LOOK_AHEAD = 3.0f;
-    public static final float GUIDE_CRUISE_LOOK_AHEAD = 6.0f;
-    public static final float GUIDE_HOLD_STEP = 1.0f;
-
-    // User decision 2026-12-08: four-escort squads use stock native follow with
-    // fixed leader-relative slots (as Restuss squads and the accepted PoC), which
-    // the engine steers every update. The guide-trail path remains for comparison.
-    public static final boolean GUIDE_TRAIL_ESCORTS = false;
-
-    public static boolean usesGuideTrail(obj_id coordinator) throws InterruptedException
-    {
-        return GUIDE_TRAIL_ESCORTS && isIdValid(coordinator) && exists(coordinator) && memberCount(coordinator) > 3;
-    }
-
     public static int memberCount(obj_id coordinator) throws InterruptedException
     {
         int count = getIntObjVar(coordinator, OBJVAR_MEMBER_COUNT);
@@ -64,11 +42,7 @@ public class squad_coordinator extends script.base_script
 
     public static final String SCRIPTVAR_ACTIVE = PREFIX + "active";
     public static final String SCRIPTVAR_ROUTE = PREFIX + "route";
-    public static final String SCRIPTVAR_SECTIONS = PREFIX + "sections";
-    public static final String SCRIPTVAR_SECTION_FILE = PREFIX + "sectionFile";
     public static final String SCRIPTVAR_SECTION_REVISION = PREFIX + "sectionRevision";
-    // Set when the route has no single-file sections: the squad always walks in the triangle.
-    public static final String SCRIPTVAR_SECTIONS_NONE = PREFIX + "sectionsNone";
     public static final String SCRIPTVAR_FORMATION_HOLD_COUNTER = PREFIX + "formationHoldCounter";
     public static final String SCRIPTVAR_FORMATION_HOLD_TOKEN = PREFIX + "formationHoldToken";
     public static final String SCRIPTVAR_FORMATION_HOLD_EPOCH = PREFIX + "formationHoldEpoch";
@@ -79,9 +53,6 @@ public class squad_coordinator extends script.base_script
     public static final String SCRIPTVAR_FORMATION_HOLD_SINCE = PREFIX + "formationHoldSince";
     public static final String SCRIPTVAR_FORMATION_HOLD_COOLDOWN = PREFIX + "formationHoldCooldown";
     public static final int FORMATION_HOLD_SECONDS = 45;
-    public static final String GUIDE_HOLD_BACK = PREFIX + "guideHoldBack";
-    public static final String GUIDE_HOLD_HEAD = PREFIX + "guideHoldHead";
-    public static final String GUIDE_HOLD_STAMP = PREFIX + "guideHoldStamp";
     public static final String SCRIPTVAR_DEPART_ATTEMPT = PREFIX + "departAttempt";
     public static final String SCRIPTVAR_DEPART_INDEX = PREFIX + "departIndex";
     public static final String SCRIPTVAR_DEPART_PROGRESS = PREFIX + "departProgress";
@@ -136,10 +107,6 @@ public class squad_coordinator extends script.base_script
             utils.setScriptVar(self, SCRIPTVAR_ACTIVE, 1);
             squad_monitor.event(self, "active", "epoch=" + epoch);
             squad_monitor.start(self);
-            if (!hasObjVar(self, "npcMountPatrol.site"))
-            {
-                squad_monitor.startCensus(self);
-            }
         }
         reconcile(self);
         if (getBooleanObjVar(self, OBJVAR_CASUALTY)
@@ -156,120 +123,13 @@ public class squad_coordinator extends script.base_script
 
     public boolean loadProfile(obj_id self) throws InterruptedException
     {
-        // A failed reload must not leave an older route available to commands.
-        utils.removeScriptVar(self, SCRIPTVAR_ROUTE);
-        if (!dataTableOpen(TABLE))
-        {
-            fail(self, "configurationTable");
-            return false;
-        }
-        int selected = -1;
-        int rows = dataTableGetNumRows(TABLE);
-        for (int row = 0; row < rows; row++)
-        {
-            String configured = squad_binding.spawner(self, TABLE, row, "coordinatorSpawner");
-            if (configured != null && configured.equals(self.toString()))
-            {
-                if (selected != -1)
-                {
-                    fail(self, "configurationAmbiguous");
-                    return false;
-                }
-                selected = row;
-            }
-        }
-        if (selected < 0 || !validProfileRow(self, selected))
-        {
-            fail(self, selected < 0 ? "configurationMissing" : "configurationInvalid");
-            return false;
-        }
-        String profile = dataTableGetString(TABLE, selected, "name");
-        String leader = squad_binding.spawner(self, TABLE, selected, "leaderSpawner");
-        String escort1 = squad_binding.spawner(self, TABLE, selected, "escort1Spawner");
-        String escort2 = squad_binding.spawner(self, TABLE, selected, "escort2Spawner");
-        String routeName = dataTableGetString(TABLE, selected, "patrolRoute");
-        location assembly = hasObjVar(self, OBJVAR_ASSEMBLY) ? getLocationObjVar(self, OBJVAR_ASSEMBLY) : getLocation(self);
-        if (assembly == null || isIdValid(assembly.cell))
-        {
-            fail(self, "assemblyLocation");
-            return false;
-        }
-        // The exterior egg's authored Y can be below the ground outside the city.
-        // Preserve its durable X/Z origin, but assemble and regroup on the terrain,
-        // just as loadRoute projects every patrol point onto the terrain.
-        assembly = new location(assembly);
-        assembly.y = getHeightAtLocation(assembly.x, assembly.z);
-        location[] route = loadRoute(routeName, assembly);
-        if (route == null)
-        {
-            fail(self, "patrolRoute");
-            return false;
-        }
-        float[] sections = loadSections(routeName);
-        if (sections == null)
-        {
-            fail(self, "formationSections");
-            return false;
-        }
-        setObjVar(self, OBJVAR_PROFILE, profile);
-        setObjVar(self, OBJVAR_LEADER_SPAWNER, leader);
-        setObjVar(self, OBJVAR_ESCORT_1_SPAWNER, escort1);
-        setObjVar(self, OBJVAR_ESCORT_2_SPAWNER, escort2);
-        setObjVar(self, OBJVAR_ROUTE_NAME, routeName);
-        setObjVar(self, OBJVAR_ASSEMBLY, assembly);
-        setObjVar(self, OBJVAR_ASSEMBLY_RADIUS, dataTableGetFloat(TABLE, selected, "assemblyRadius"));
-        setObjVar(self, OBJVAR_REAR_DISTANCE, dataTableGetFloat(TABLE, selected, "rearDistance"));
-        setObjVar(self, OBJVAR_LATERAL_DISTANCE, dataTableGetFloat(TABLE, selected, "lateralDistance"));
-        if (sections.length == 0)
-        {
-            utils.removeScriptVar(self, SCRIPTVAR_SECTIONS);
-            utils.setScriptVar(self, SCRIPTVAR_SECTIONS_NONE, 1);
-        }
-        else
-        {
-            utils.removeScriptVar(self, SCRIPTVAR_SECTIONS_NONE);
-            utils.setScriptVar(self, SCRIPTVAR_SECTIONS, sections);
-        }
-        // Keep only identity/origin durable. A full location array can exceed the
-        // native 1000-byte objvar value limit; initialize rebuilds this cache from
-        // the current route table, as loadProfile has always done.
-        utils.setScriptVar(self, SCRIPTVAR_ROUTE, route);
-        if (patrolRoute(self) == null)
-        {
-            fail(self, "patrolRouteCache");
-            return false;
-        }
-        removeObjVar(self, OBJVAR_ROUTE); // discard a legacy shorter route only after successful reconstruction
-        removeObjVar(self, OBJVAR_FAILURE);
-        return true;
+        return false; // Only patrol_site supplies a spawn-owned city profile.
     }
 
     public location[] patrolRoute(obj_id self) throws InterruptedException
     {
         location[] route = utils.getLocationArrayScriptVar(self, SCRIPTVAR_ROUTE);
         return route != null && route.length >= 3 && route.length <= 128 ? route : null;
-    }
-
-    public boolean validProfileRow(obj_id self, int row) throws InterruptedException
-    {
-        String name = dataTableGetString(TABLE, row, "name");
-        String coordinator = squad_binding.spawner(self, TABLE, row, "coordinatorSpawner");
-        String leader = squad_binding.spawner(self, TABLE, row, "leaderSpawner");
-        String escort1 = squad_binding.spawner(self, TABLE, row, "escort1Spawner");
-        String escort2 = squad_binding.spawner(self, TABLE, row, "escort2Spawner");
-        String route = dataTableGetString(TABLE, row, "patrolRoute");
-        float radius = dataTableGetFloat(TABLE, row, "assemblyRadius");
-        float rear = dataTableGetFloat(TABLE, row, "rearDistance");
-        float lateral = dataTableGetFloat(TABLE, row, "lateralDistance");
-        boolean solo = squad_binding.noEscorts(escort1, escort2);
-        return nonempty(name) && nonempty(coordinator) && nonempty(leader) && nonempty(escort1)
-                && nonempty(escort2) && nonempty(route) && coordinator.equals(leader)
-                && isIdValid(squad_member.parseSpawner(coordinator)) && isIdValid(squad_member.parseSpawner(leader))
-                && (solo || (!leader.equals(escort1) && !leader.equals(escort2) && !escort1.equals(escort2)
-                && isIdValid(squad_member.parseSpawner(escort1)) && isIdValid(squad_member.parseSpawner(escort2))))
-                && radius > 0.0f && radius <= 64.0f
-                && (solo ? rear == 0.0f && lateral == 0.0f
-                : rear > 0.0f && rear <= 64.0f && lateral >= 0.0f && lateral <= 64.0f);
     }
 
     public boolean nonempty(String value)
@@ -328,18 +188,6 @@ public class squad_coordinator extends script.base_script
         }
     }
 
-    public int squadMonitorCensus(obj_id self, dictionary params) throws InterruptedException
-    {
-        squad_monitor.censusRow(self, params);
-        return SCRIPT_CONTINUE;
-    }
-
-    public int squadMonitorTerrain(obj_id self, dictionary params) throws InterruptedException
-    {
-        squad_monitor.terrainRow(self, params);
-        return SCRIPT_CONTINUE;
-    }
-
     public int squadMonitorHeartbeat(obj_id self, dictionary params) throws InterruptedException
     {
         if (!squad_monitor.current(self, params))
@@ -349,44 +197,13 @@ public class squad_coordinator extends script.base_script
         checkDeparture(self);
         tryFormationResume(self); // Bound holds even if no escort sends a recovered notice.
         squad_member.checkPatrolRecovery(self); // Retain failed/idle patrol work across temporary guards.
-        obj_id scout = members(self)[squad_state.ROLE_LEADER];
-        if (mounted_sandtrooper.scoutRecoveryActive(scout))
-        {
-            messageTo(scout, "checkScoutRecovery", null, 0.0f, false);
-        }
         checkCalmLeaderProgress(self);
-        squad_member.observeSoloPatrol(self);
         int state = getIntObjVar(self, OBJVAR_STATE);
-        boolean testBroadcast = squad_monitor.testBroadcastDue(params);
-        if ((squad_monitor.COORDINATE_CHAT || testBroadcast) && hasObjVar(self, OBJVAR_MEMBERS))
-        {
-            obj_id leader = members(self)[squad_state.ROLE_LEADER];
-            if (validMountedLeader(leader))
-            {
-                location at = getLocation(leader);
-                if (at != null && !isIdValid(at.cell))
-                {
-                    String status = formationHoldActive(self) ? "holding" : squad_monitor.stateName(state);
-                    if (squad_monitor.COORDINATE_CHAT)
-                    {
-                        chat.chat(leader, (squad_binding.soloProfile(self) ? "scout " : "patrol ") + getStringObjVar(self, OBJVAR_PROFILE)
-                                + " at /way " + at.area + " " + Math.round(at.x) + " " + Math.round(at.z)
-                                + " (" + status + ")");
-                    }
-                    if (testBroadcast)
-                    {
-                        String name = squad_binding.soloProfile(self) ? "Imperial Scout" : getStringObjVar(self, OBJVAR_PROFILE);
-                        sendSystemMessagePlanetTestingOnly("[npc_mount] " + name + ": " + status
-                                + " at /way " + at.area + " " + Math.round(at.x) + " " + Math.round(at.z));
-                    }
-                }
-            }
-        }
         if (squad_monitor.heartbeatState(state))
         {
             obj_id[] current = members(self);
             String detail = "state=" + squad_monitor.stateName(state)
-                    + " mode=" + (utils.getIntScriptVar(self, SCRIPTVAR_SECTION_FILE) != 0 ? "file" : "open")
+                    + " mode=open"
                     + " hold=" + (formationHoldActive(self) ? 1 : 0)
                     + " " + squad_monitor.where("leader", current[squad_state.ROLE_LEADER]);
             for (int role = 1; role < current.length; role++)
@@ -405,15 +222,9 @@ public class squad_coordinator extends script.base_script
             }
             for (int role = 1; role < memberCount(self); role++)
             {
-                if (!squad_binding.soloProfile(self) && living(current[role]))
+                if (living(current[role]))
                 {
                     detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, current[role], role));
-                    if (usesGuideTrail(self))
-                    {
-                        location offset = formationOffset(self, role);
-                        detail += " lag" + role + "=" + squad_monitor.tenth(squad_member.formationSeparation(
-                                current[0], current[role], offset.x, offset.z));
-                    }
                 }
             }
             squad_monitor.event(self, "heartbeat", detail);
@@ -515,25 +326,9 @@ public class squad_coordinator extends script.base_script
             return SCRIPT_CONTINUE;
         }
 
-        if (!formationEvent && !"formationSectionCheck".equals(event))
+        if (!formationEvent)
         {
             squad_monitor.event(self, "member", "role=" + role + " actor=" + actor + " what=" + event);
-        }
-        if ("formationSectionCheck".equals(event))
-        {
-            if (usesGuideTrail(self) && formationHoldActive(self) && allMembersCalm(self)
-                    && getIntObjVar(self, OBJVAR_STATE) == squad_state.PATROLLING
-                    && !getBooleanObjVar(self, OBJVAR_CASUALTY)
-                    && !guideTrailReady(self, members(self)[squad_state.ROLE_LEADER]))
-            {
-                // A jump/reload can invalidate a held trail. Reuse the saved
-                // native patrol to open fresh history; do not wait forever for
-                // slots which cannot exist while the leader remains suspended.
-                clearFormationHold(self);
-                restoreAfterFormationHold(self);
-            }
-            refreshSectionFormation(self);
-            return SCRIPT_CONTINUE;
         }
         if ("formationTooFar".equals(event))
         {
@@ -696,7 +491,6 @@ public class squad_coordinator extends script.base_script
             if (squad_state.mayRestoreMovement(getIntObjVar(self, OBJVAR_STATE), mask(self, OBJVAR_COMBAT_MASK),
                     mask(self, OBJVAR_RECOVERY_MASK), getBooleanObjVar(self, OBJVAR_CASUALTY)))
             {
-                refreshSectionFormation(self);
                 sendMovementForRole(self, role, true);
             }
             else if (getIntObjVar(self, OBJVAR_STATE) == squad_state.REGROUPING
@@ -856,18 +650,6 @@ public class squad_coordinator extends script.base_script
             generation = 1;
         }
         setObjVar(self, OBJVAR_GENERATION, generation);
-        if (squad_binding.soloProfile(self))
-        {
-            // No survivors to rally: the stock POI egg supplies the next rider.
-            // A new solo generation assembles without escort returns or chatter.
-            setState(self, squad_state.ASSEMBLING);
-            removeObjVar(self, OBJVAR_INTERRUPTED_STATE);
-            removeObjVar(self, OBJVAR_CASUALTY);
-            setMask(self, OBJVAR_ASSEMBLED_MASK, currentAssembledMask(self));
-            sendAll(self, "bound");
-            tryDeparture(self);
-            return;
-        }
         setState(self, squad_state.REGROUPING);
         removeObjVar(self, OBJVAR_INTERRUPTED_STATE);
         setMask(self, OBJVAR_ASSEMBLED_MASK, currentAssembledMask(self));
@@ -1039,7 +821,6 @@ public class squad_coordinator extends script.base_script
 
     public void sendPatrolFormation(obj_id self, boolean resume) throws InterruptedException
     {
-        refreshSectionFormation(self);
         sendMovementForRole(self, squad_state.ROLE_LEADER, resume);
         sendEscorts(self, resume);
     }
@@ -1097,13 +878,12 @@ public class squad_coordinator extends script.base_script
         order.put("departAttempt", utils.getIntScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT));
         order.put("patrolStart", utils.getIntScriptVar(self, SCRIPTVAR_PATROL_START));
         order.put("route", route);
-        location offset = squad_binding.soloProfile(self) ? new location() : formationOffset(self, role);
+        location offset = formationOffset(self, role);
         order.put("offsetX", offset.x);
         order.put("offsetZ", offset.z);
         order.put("sectionRevision", utils.getIntScriptVar(self, SCRIPTVAR_SECTION_REVISION));
         order.put("monitorFormation", "follow".equals(command)
-                && (getIntObjVar(self, OBJVAR_STATE) == squad_state.PATROLLING
-                || usesGuideTrail(self) && getIntObjVar(self, OBJVAR_STATE) == squad_state.DEPARTING) ? 1 : 0);
+                && getIntObjVar(self, OBJVAR_STATE) == squad_state.PATROLLING ? 1 : 0);
         order.put("formationHoldToken", formationHoldActive(self) ? utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN) : 0);
         messageTo(actor, "squadCommand", order, 0.0f, false);
     }
@@ -1169,7 +949,6 @@ public class squad_coordinator extends script.base_script
         int state = getIntObjVar(self, OBJVAR_STATE);
         if (state == squad_state.PATROLLING)
         {
-            refreshSectionFormation(self);
             if (formationHoldActive(self))
             {
                 sendCommand(self, members(self)[squad_state.ROLE_LEADER], squad_state.ROLE_LEADER, "formationHold");
@@ -1234,7 +1013,7 @@ public class squad_coordinator extends script.base_script
 
     public boolean isFormationEvent(String event)
     {
-        return "formationSectionCheck".equals(event) || "formationTooFar".equals(event) || "formationRecovered".equals(event)
+        return "formationTooFar".equals(event) || "formationRecovered".equals(event)
                 || "formationHeld".equals(event) || "formationResumed".equals(event)
                 || "formationHoldFailed".equals(event) || "formationResumeDeferred".equals(event);
     }
@@ -1248,7 +1027,7 @@ public class squad_coordinator extends script.base_script
         {
             return false;
         }
-        if ("formationSectionCheck".equals(event) || "formationTooFar".equals(event) || "formationRecovered".equals(event))
+        if ("formationTooFar".equals(event) || "formationRecovered".equals(event))
         {
             int sequence = params.getInt("sequence");
             int episode = params.getInt("episode");
@@ -1281,8 +1060,7 @@ public class squad_coordinator extends script.base_script
         {
             return;
         }
-        if (!memberMatchesRole(self, leader, squad_state.ROLE_LEADER)
-                || usesGuideTrail(self) && !guideTrailReady(self, leader))
+        if (!memberMatchesRole(self, leader, squad_state.ROLE_LEADER))
         {
             return;
         }
@@ -1333,13 +1111,6 @@ public class squad_coordinator extends script.base_script
                     continue;
                 }
                 detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, heldMembers[role], role));
-                location offset = formationOffset(self, role);
-                if (usesGuideTrail(self) && squad_member.formationSeparation(heldMembers[0], heldMembers[role], offset.x, offset.z)
-                        > squad_member.formationRecoverDistance(self, offset.z))
-                {
-                    squad_member.escortRecoveryEvent(heldMembers[role], self, "escortLost", "holdTimeout", "stillSeparated",
-                            guideTrailSlot(self, heldMembers[0], -offset.z, offset.x));
-                }
             }
             squad_monitor.event(self, "formationHoldTimeout", detail);
             utils.setScriptVar(self, SCRIPTVAR_FORMATION_HOLD_COOLDOWN, getGameTime() + 30);
@@ -1390,7 +1161,7 @@ public class squad_coordinator extends script.base_script
 
     public static boolean currentFormationOrder(obj_id coordinator, obj_id leader, int token, int epoch, int generation) throws InterruptedException
     {
-        return isIdValid(coordinator) && exists(coordinator) && !squad_binding.soloProfile(coordinator)
+        return isIdValid(coordinator) && exists(coordinator)
                 && token > 0 && epoch > 0 && generation > 0
                 && getIntObjVar(coordinator, OBJVAR_STATE) == squad_state.PATROLLING
                 && !getBooleanObjVar(coordinator, OBJVAR_CASUALTY)
@@ -1414,7 +1185,7 @@ public class squad_coordinator extends script.base_script
 
     public boolean formationHoldActive(obj_id self) throws InterruptedException
     {
-        return !squad_binding.soloProfile(self) && utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0
+        return utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_TOKEN) > 0
                 && utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_EPOCH) == getIntObjVar(self, OBJVAR_EPOCH)
                 && utils.getIntScriptVar(self, SCRIPTVAR_FORMATION_HOLD_GENERATION) == getIntObjVar(self, OBJVAR_GENERATION)
                 && isIdValid(utils.getObjIdScriptVar(self, SCRIPTVAR_FORMATION_HOLD_LEADER));
@@ -1436,137 +1207,10 @@ public class squad_coordinator extends script.base_script
         return isIdValid(actor) && exists(actor) && !isPlayer(actor) && !isDead(actor) && !ai_lib.isIncapacitated(actor);
     }
 
-    public float[] loadSections(String routeName) throws InterruptedException
-    {
-        if (!dataTableOpen(SECTION_TABLE))
-        {
-            return null;
-        }
-        int count = 0;
-        int rows = dataTableGetNumRows(SECTION_TABLE);
-        for (int row = 0; row < rows; row++)
-        {
-            if (routeName.equals(dataTableGetString(SECTION_TABLE, row, "route")))
-            {
-                count++;
-            }
-        }
-        if (count == 0)
-        {
-            return new float[0]; // no single-file sections: always the triangle (user, 2026-12-01)
-        }
-        if (count > 64)
-        {
-            return null;
-        }
-        float[] sections = new float[count * 6];
-        String[] columns = {"x1", "z1", "x2", "z2", "enterRadius", "exitRadius"};
-        int index = 0;
-        for (int row = 0; row < rows; row++)
-        {
-            if (!routeName.equals(dataTableGetString(SECTION_TABLE, row, "route")))
-            {
-                continue;
-            }
-            for (int column = 0; column < columns.length; column++)
-            {
-                float value = dataTableGetFloat(SECTION_TABLE, row, columns[column]);
-                if (value != value || value < -8192.0f || value > 8192.0f)
-                {
-                    return null;
-                }
-                sections[index + column] = value;
-            }
-            if (sections[index + 4] <= 0.0f || sections[index + 5] <= sections[index + 4]
-                    || sections[index + 5] > 64.0f)
-            {
-                return null;
-            }
-            index += 6;
-        }
-        return sections;
-    }
-
-    // Authored spatial capsules select formation, NOT the route or native cursor.
-    // Exit uses a larger radius and all three actors so the tail cannot spread early.
-    public boolean insideFormationSection(obj_id self, obj_id actor, boolean exiting) throws InterruptedException
-    {
-        location origin = getLocationObjVar(self, OBJVAR_ASSEMBLY);
-        location position = living(actor) ? getLocation(actor) : null;
-        if (!squad_member.sameSpace(origin, position))
-        {
-            return true; // Unknown/foreign-cell tail is not evidence it is clear.
-        }
-        if (utils.getIntScriptVar(self, SCRIPTVAR_SECTIONS_NONE) != 0)
-        {
-            return false;
-        }
-        float[] sections = utils.getFloatArrayScriptVar(self, SCRIPTVAR_SECTIONS);
-        if (sections == null || sections.length == 0 || sections.length % 6 != 0)
-        {
-            return true;
-        }
-        float x = position.x - origin.x;
-        float z = position.z - origin.z;
-        for (int index = 0; index < sections.length; index += 6)
-        {
-            float dx = sections[index + 2] - sections[index];
-            float dz = sections[index + 3] - sections[index + 1];
-            float lengthSquared = dx * dx + dz * dz;
-            float fraction = lengthSquared > 0.0f
-                    ? ((x - sections[index]) * dx + (z - sections[index + 1]) * dz) / lengthSquared : 0.0f;
-            fraction = Math.max(0.0f, Math.min(1.0f, fraction));
-            float errorX = x - sections[index] - fraction * dx;
-            float errorZ = z - sections[index + 1] - fraction * dz;
-            float radius = sections[index + (exiting ? 5 : 4)];
-            if (errorX * errorX + errorZ * errorZ <= radius * radius)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
     public void advanceSectionRevision(obj_id self) throws InterruptedException
     {
         int revision = utils.getIntScriptVar(self, SCRIPTVAR_SECTION_REVISION) + 1;
         utils.setScriptVar(self, SCRIPTVAR_SECTION_REVISION, revision > 0 ? revision : 1);
-    }
-
-    public void refreshSectionFormation(obj_id self) throws InterruptedException
-    {
-        if (squad_binding.soloProfile(self) || getIntObjVar(self, OBJVAR_STATE) != squad_state.PATROLLING
-                || getBooleanObjVar(self, OBJVAR_CASUALTY) || occupiedMask(self) != requiredMembers(self)
-                || !allMembersCalm(self) || utils.hasScriptVar(self, SCRIPTVAR_FORMATION_RESUMING))
-        {
-            return;
-        }
-        obj_id[] current = members(self);
-        boolean wasFile = utils.getIntScriptVar(self, SCRIPTVAR_SECTION_FILE) != 0;
-        boolean file = insideFormationSection(self, current[squad_state.ROLE_LEADER], wasFile);
-        if (wasFile)
-        {
-            for (int role = 1; role < current.length; role++)
-            {
-                if (roleEnabled(self, role))
-                {
-                    file = file || insideFormationSection(self, current[role], true);
-                }
-            }
-        }
-        if (file == wasFile)
-        {
-            return;
-        }
-        utils.setScriptVar(self, SCRIPTVAR_SECTION_FILE, file ? 1 : 0);
-        squad_monitor.event(self, "formationMode", "mode=" + (file ? "file" : "open"));
-        advanceSectionRevision(self);
-        sendEscorts(self, false);
-        if (formationHoldActive(self) && !utils.hasScriptVar(self, SCRIPTVAR_FORMATION_HELD))
-        {
-            // Refresh an in-flight hold acknowledgement after the mode revision.
-            sendCommand(self, current[squad_state.ROLE_LEADER], squad_state.ROLE_LEADER, "formationHold");
-        }
     }
 
     public static location formationOffset(obj_id coordinator, int role) throws InterruptedException
@@ -1587,262 +1231,17 @@ public class squad_coordinator extends script.base_script
         location offset = new location();
         float rear = getFloatObjVar(coordinator, OBJVAR_REAR_DISTANCE);
         float lateral = getFloatObjVar(coordinator, OBJVAR_LATERAL_DISTANCE);
-        if (utils.getIntScriptVar(coordinator, SCRIPTVAR_SECTION_FILE) != 0)
-        {
-            offset.x = 0.0f;
-            offset.z = -rear - (role - 1) * 2.0f * lateral;
-        }
-        else
-        {
-            int pair = (role + 1) / 2;
-            offset.x = (role % 2 == 1 ? -lateral : lateral) * (memberCount(coordinator) > 3 ? 1 : pair);
-            float rowSpacing = hasObjVar(coordinator, PREFIX + "rowSpacing")
-                    ? getFloatObjVar(coordinator, PREFIX + "rowSpacing") : rear;
-            offset.z = -rear - (pair - 1) * rowSpacing;
-        }
+        int pair = (role + 1) / 2;
+        offset.x = role % 2 == 1 ? -lateral : lateral;
+        float rowSpacing = getFloatObjVar(coordinator, PREFIX + "rowSpacing");
+        offset.z = -rear - (pair - 1) * rowSpacing;
         return offset;
-    }
-
-    // Column guide-trail precedent: one oldest-first history, cumulative X/Z
-    // arclength and bounded constant look-ahead. This owner uses its existing
-    // versioned one-second formation checks, not a new heartbeat or native follow.
-    public static location[] recordFormationTrail(obj_id coordinator, obj_id leader) throws InterruptedException
-    {
-        location here = getLocation(leader);
-        if (!usesGuideTrail(coordinator) || here == null || isIdValid(here.cell))
-        {
-            return null;
-        }
-        String stamp = leader + ":" + getIntObjVar(coordinator, OBJVAR_EPOCH)
-                + ":" + getIntObjVar(coordinator, OBJVAR_GENERATION);
-        location[] trail = utils.getLocationArrayScriptVar(coordinator, SHARED_TRAIL);
-        location last = trail != null && trail.length > 0 ? trail[trail.length - 1] : null;
-        if (!stamp.equals(utils.getStringScriptVar(coordinator, TRAIL_STAMP)) || last == null
-                || !squad_member.sameSpace(last, here) || squad_member.groundFormationDistance(last, here) > 15.0f)
-        {
-            trail = new location[]{new location(here)};
-            utils.setScriptVar(coordinator, TRAIL_STAMP, stamp);
-        }
-        else if (squad_member.groundFormationDistance(last, here) >= 1.0f)
-        {
-            float distance = squad_member.groundFormationDistance(last, here);
-            int count = (int)Math.ceil(distance);
-            int keep = Math.min(trail.length, GUIDE_TRAIL_POINTS - count);
-            location[] grown = new location[keep + count];
-            System.arraycopy(trail, trail.length - keep, grown, 0, keep);
-            for (int i = 1; i <= count; i++)
-            {
-                location point = new location(here);
-                point.x = last.x + (here.x - last.x) * i / count;
-                point.z = last.z + (here.z - last.z) * i / count;
-                grown[keep + i - 1] = point;
-            }
-            trail = grown;
-        }
-        utils.setScriptVar(coordinator, SHARED_TRAIL, trail);
-        // Keep the stored one-metre history, but include the actual live head
-        // in this sample. Otherwise sub-metre movement leaves every slot frozen
-        // until the next history point, then jumps it by a full metre.
-        location head = trail[trail.length - 1];
-        if (squad_member.groundFormationDistance(head, here) > 0.001f)
-        {
-            location[] live = new location[trail.length + 1];
-            System.arraycopy(trail, 0, live, 0, trail.length);
-            live[trail.length] = new location(here);
-            return live;
-        }
-        return trail;
-    }
-
-    public static location trailSlot(location[] trail, float back, float side) throws InterruptedException
-    {
-        if (trail == null || trail.length < 2 || back < 0.0f)
-        {
-            return null;
-        }
-        location previous = trail[trail.length - 1];
-        for (int i = trail.length - 2; i >= 0; i--)
-        {
-            location older = trail[i];
-            float step = squad_member.groundFormationDistance(previous, older);
-            if (step > 0.0001f && step >= back)
-            {
-                location result = new location(previous);
-                result.x += (older.x - previous.x) * back / step + (previous.z - older.z) * side / step;
-                result.z += (older.z - previous.z) * back / step - (previous.x - older.x) * side / step;
-                result.y = getHeightAtLocation(result.x, result.z);
-                return result;
-            }
-            back -= step;
-            previous = older;
-        }
-        return null;
-    }
-
-    public static float trailProjection(location[] trail, location at, float back, float side)
-    {
-        float best = Float.MAX_VALUE, bestPhase = Float.MAX_VALUE, result = back;
-        // First find the closest OFFSET rail, then choose the phase nearest this
-        // role's slot among near-equal candidates. A centreline crossing is not
-        // evidence that an escort standing on its own slot is a lap behind.
-        for (int pass = 0; pass < 2; pass++)
-        {
-            float along = 0;
-            for (int i = trail.length - 1; i > 0; i--)
-            {
-                location a = trail[i], b = trail[i - 1];
-                float dx = b.x - a.x, dz = b.z - a.z, squared = dx * dx + dz * dz;
-                float step = (float)Math.sqrt(squared);
-                float ax = a.x - (step > 0 ? dz * side / step : 0);
-                float az = a.z + (step > 0 ? dx * side / step : 0);
-                float fraction = squared > 0 ? Math.max(0, Math.min(1,
-                        ((at.x - ax) * dx + (at.z - az) * dz) / squared)) : 0;
-                float x = at.x - ax - fraction * dx, z = at.z - az - fraction * dz;
-                float error = (float)Math.sqrt(x * x + z * z);
-                float projected = along + step * fraction;
-                if (pass == 0)
-                {
-                    best = Math.min(best, error);
-                }
-                else if (error <= best + 0.25f && Math.abs(projected - back) < bestPhase)
-                {
-                    bestPhase = Math.abs(projected - back);
-                    result = projected;
-                }
-                along += step;
-            }
-        }
-        return result;
-    }
-
-    public static location guideTrailSlot(obj_id coordinator, obj_id leader, float back, float side) throws InterruptedException
-    {
-        return trailSlot(recordFormationTrail(coordinator, leader), back, side);
-    }
-
-    public static boolean guideTrailReady(obj_id coordinator, obj_id leader) throws InterruptedException
-    {
-        location[] trail = recordFormationTrail(coordinator, leader);
-        for (int role = 1; role < memberCount(coordinator); role++)
-        {
-            if (hasObjVar(coordinator, "npcMountPatrol.site") && !squad_binding.siteRolePresent(coordinator, role))
-            {
-                continue;
-            }
-            location offset = formationOffset(coordinator, role);
-            if (trailSlot(trail, -offset.z, offset.x) == null)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public static location guideTrailGoal(obj_id coordinator, obj_id leader, obj_id escort, float back, float side) throws InterruptedException
-    {
-        location[] trail = recordFormationTrail(coordinator, leader);
-        location at = getLocation(escort);
-        location ideal = trailSlot(trail, back, side);
-        if (ideal == null || !squad_member.sameSpace(at, getLocation(leader)))
-        {
-            return null; // Warm-up after departure/reload/jump: let real history open.
-        }
-        int token = utils.getIntScriptVar(coordinator, SCRIPTVAR_FORMATION_HOLD_TOKEN);
-        boolean held = token > 0;
-        if (held && squad_member.groundFormationDistance(at, ideal) <= squad_member.formationRecoverDistance(coordinator, -back))
-        {
-            return ideal; // Never steer a recovered escort around old history.
-        }
-        float projected = trailProjection(trail, at, back, side);
-        float lookAhead = held ? GUIDE_LOOK_AHEAD : GUIDE_CRUISE_LOOK_AHEAD;
-        if (!held && projected < back - GUIDE_LOOK_AHEAD)
-        {
-            return null; // Ahead: let the leader open the gap, do not turn around.
-        }
-        // Cruise goals leave room to retain a native path across checks, rather
-        // than replacing its async path search every second. Held/recovery
-        // cursors retain the short steps and exact slot below.
-        // The old three-metre cruise lead deliberately walked past the actual
-        // two-pair slots. Keep long native paths for catch-up, but cap their
-        // endpoint only half a metre ahead of the continuously moving slot.
-        float cruiseLead = held ? GUIDE_LOOK_AHEAD : 0.5f;
-        float targetBack = Math.max(back - cruiseLead, projected - lookAhead);
-        if (!held)
-        {
-            // Longer cruise goals are for straight trail only. Preserve the
-            // proven three-metre corner chord on bends, including lag catch-up.
-            location first = trailSlot(trail, projected, side);
-            location last = trailSlot(trail, targetBack, side);
-            boolean straight = first != null && last != null;
-            float length = straight ? squad_member.groundFormationDistance(first, last) : 0;
-            for (float phase = targetBack + 0.5f; straight && phase < projected; phase += 0.5f)
-            {
-                location point = trailSlot(trail, phase, side);
-                straight = point != null && length > 0.001f
-                        && Math.abs((point.x - first.x) * (last.z - first.z)
-                            - (point.z - first.z) * (last.x - first.x)) <= 0.05f * length;
-            }
-            if (!straight)
-            {
-                targetBack = Math.max(back - cruiseLead, projected - GUIDE_LOOK_AHEAD);
-            }
-        }
-        if (held)
-        {
-            // A frozen leader trail cannot advance a nearest-point projection
-            // out of a bend's local minimum. Keep this escort's goal cursor and
-            // advance it toward its slot once within the SAME recovery tolerance.
-            // The token/stamp/head invalidate old holds, reloads and jumps.
-            String stamp = utils.getStringScriptVar(coordinator, TRAIL_STAMP) + ":" + token;
-            location head = trail[trail.length - 1];
-            location previousHead = utils.getLocationScriptVar(escort, GUIDE_HOLD_HEAD);
-            if (stamp.equals(utils.getStringScriptVar(escort, GUIDE_HOLD_STAMP))
-                    && squad_member.sameSpace(head, previousHead)
-                    && squad_member.groundFormationDistance(head, previousHead) <= 15.0f)
-            {
-                targetBack = utils.getFloatScriptVar(escort, GUIDE_HOLD_BACK)
-                        + squad_member.groundFormationDistance(head, previousHead);
-            }
-            else
-            {
-                targetBack = projected;
-            }
-            location goal = trailSlot(trail, targetBack, side);
-            for (int i = 0; i < GUIDE_TRAIL_POINTS && goal != null && Math.abs(targetBack - back) > 0.001f
-                    && squad_member.groundFormationDistance(at, goal) <= squad_member.FORMATION_RECOVER_DISTANCE; i++)
-            {
-                targetBack = targetBack > back ? Math.max(back, targetBack - GUIDE_HOLD_STEP)
-                        : Math.min(back, targetBack + GUIDE_HOLD_STEP);
-                goal = trailSlot(trail, targetBack, side);
-            }
-            utils.setScriptVar(escort, GUIDE_HOLD_STAMP, stamp);
-            utils.setScriptVar(escort, GUIDE_HOLD_HEAD, new location(head));
-            utils.setScriptVar(escort, GUIDE_HOLD_BACK, targetBack);
-            return goal;
-        }
-        return trailSlot(trail, targetBack, side);
     }
 
     public int roleForActor(obj_id self, obj_id actor) throws InterruptedException
     {
-        if (hasObjVar(actor, squad_binding.SITE_OWNER))
-        {
-            return squad_binding.siteMember(actor) && getObjIdObjVar(actor, squad_binding.SITE_OWNER) == self
-                    ? getIntObjVar(actor, squad_member.OBJVAR_ROLE) : squad_state.ROLE_INVALID;
-        }
-        int found = squad_state.ROLE_INVALID;
-        for (int role = 0; role < memberCount(self); role++)
-        {
-            if (mounted_sandtrooper.isFromSpawner(actor, spawnerForRole(self, role)))
-            {
-                if (squad_state.validRole(found))
-                {
-                    return squad_state.ROLE_INVALID;
-                }
-                found = role;
-            }
-        }
-        return found;
+        return squad_binding.siteMember(actor) && getObjIdObjVar(actor, squad_binding.SITE_OWNER) == self
+                ? getIntObjVar(actor, squad_member.OBJVAR_ROLE) : squad_state.ROLE_INVALID;
     }
 
     public int roleOfMember(obj_id self, obj_id actor) throws InterruptedException
@@ -1861,21 +1260,20 @@ public class squad_coordinator extends script.base_script
     public boolean memberMatchesRole(obj_id self, obj_id actor, int role) throws InterruptedException
     {
         return roleEnabled(self, role) && living(actor)
-                && (!hasObjVar(self, "npcMountPatrol.site") || (squad_binding.siteMember(actor)
+                && squad_binding.siteMember(actor)
                     && getObjIdObjVar(actor, squad_binding.SITE_OWNER) == self
-                    && getIntObjVar(actor, squad_member.OBJVAR_ROLE) == role))
+                    && getIntObjVar(actor, squad_member.OBJVAR_ROLE) == role
                 && mounted_sandtrooper.isFromSpawner(actor, spawnerForRole(self, role));
     }
 
     public boolean roleEnabled(obj_id self, int role) throws InterruptedException
     {
-        return squad_state.validRole(role) && role < memberCount(self)
-                && (role == squad_state.ROLE_LEADER || !squad_binding.soloProfile(self));
+        return squad_state.validRole(role) && role < memberCount(self);
     }
 
     public int requiredMembers(obj_id self) throws InterruptedException
     {
-        return squad_binding.soloProfile(self) ? squad_state.bit(squad_state.ROLE_LEADER) : (1 << memberCount(self)) - 1;
+        return (1 << memberCount(self)) - 1;
     }
 
     public String spawnerForRole(obj_id self, int role) throws InterruptedException
@@ -1981,9 +1379,6 @@ public class squad_coordinator extends script.base_script
     {
         clearFormationHold(self);
         utils.removeScriptVar(self, SCRIPTVAR_ROUTE);
-        utils.removeScriptVar(self, SCRIPTVAR_SECTIONS);
-        utils.removeScriptVar(self, SCRIPTVAR_SECTIONS_NONE);
-        utils.removeScriptVar(self, SCRIPTVAR_SECTION_FILE);
         utils.removeScriptVar(self, SCRIPTVAR_SECTION_REVISION);
         utils.removeScriptVar(self, SCRIPTVAR_ACTIVE);
         return SCRIPT_CONTINUE;

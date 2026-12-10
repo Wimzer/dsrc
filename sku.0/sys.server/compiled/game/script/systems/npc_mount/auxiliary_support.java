@@ -56,7 +56,6 @@ public class auxiliary_support extends script.base_script
             obj_id owner = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
             if (isIdValid(owner) && item == owner && exists(owner))
             {
-                mounted_sandtrooper.traceEvent(owner, "auxiliary.lostRider", "source=" + self);
                 messageTo(owner, "verifyMountedPairAfterPostureChange", null, mounted_sandtrooper.DISMOUNT_VERIFY_DELAY, false);
             }
         }
@@ -66,13 +65,6 @@ public class auxiliary_support extends script.base_script
     public void notifyOwner(obj_id self) throws InterruptedException
     {
         notifyOwner(self, "unspecified");
-    }
-
-    public int OnChangedPosture(obj_id self, int oldPosture, int newPosture) throws InterruptedException
-    {
-        obj_id owner = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
-        mounted_sandtrooper.traceEvent(owner, "auxiliary.posture", "source=" + self + " old=" + oldPosture + " new=" + newPosture);
-        return SCRIPT_CONTINUE;
     }
 
     public void notifyOwner(obj_id self, String event) throws InterruptedException
@@ -87,8 +79,6 @@ public class auxiliary_support extends script.base_script
             return;
         }
         dictionary params = new dictionary();
-        mounted_sandtrooper.traceEvent(owner, "auxiliary." + event, "source=" + self
-                + " role=" + getStringObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE));
         params.put("auxiliary", self);
         params.put("role", getStringObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE));
         params.put("traceEvent", event);

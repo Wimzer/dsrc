@@ -195,8 +195,6 @@ public class patrol_site extends squad_coordinator
         setObjVar(self, OBJVAR_LATERAL_DISTANCE, lateral);
         setObjVar(self, PREFIX + "rowSpacing", spacing);
         utils.setScriptVar(self, SCRIPTVAR_ROUTE, route);
-        utils.removeScriptVar(self, SCRIPTVAR_SECTIONS);
-        utils.setScriptVar(self, SCRIPTVAR_SECTIONS_NONE, 1);
         removeObjVar(self, OBJVAR_FAILURE);
         return true;
     }
@@ -366,7 +364,6 @@ public class patrol_site extends squad_coordinator
         setObjVar(leader, "npcMount.riderSpawner", self.toString());
         setObjVar(leader, "npcMount.mountSpawner", self.toString());
         setObjVar(leader, "npcMount.controlDeviceTemplate", dataTableGetString(FACTIONS, row, "mountDevice"));
-        setObjVar(leader, mounted_sandtrooper.OBJVAR_PATROL_ROUTE, "");
         attachScript(mount, mounted_sandtrooper.SCRIPT_MOUNT_CANDIDATE);
         for (obj_id actor : actors)
         {
