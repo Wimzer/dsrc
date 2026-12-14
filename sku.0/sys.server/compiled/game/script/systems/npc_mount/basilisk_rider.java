@@ -55,10 +55,26 @@ public class basilisk_rider extends mounted_sandtrooper
         {
             return failSetup(self, "basiliskTemplate", SETUP_ABORT);
         }
+        // Reuse the scout/stock vehicle path: linked control device, native
+        // conversion, then vehicle stats, followed by the staged mount/validate.
+        // The old basilisk adapter wrote PREPARED without setting C_mount.
+        // Check native state as well so that stale marker cannot skip conversion.
+        if (!hasCondition(mount, CONDITION_MOUNT))
+        {
+            removeObjVar(mount, OBJVAR_MOUNTABLE_PREPARED);
+            int status = couldPetBeMadeMountable(mount);
+            setObjVar(self, OBJVAR_MOUNTABILITY_STATUS, status);
+            if (status != MSC_CREATURE_MOUNTABLE)
+            {
+                return failSetup(self, "mountability", SETUP_ABORT);
+            }
+            if (!makePetMountable(mount))
+            {
+                return failSetup(self, "makeMountable", SETUP_RETRY);
+            }
+        }
         if (!hasObjVar(mount, OBJVAR_MOUNTABLE_PREPARED))
         {
-            // Vehicles are already saddled; creature scale/makePetMountable is not
-            // their preparation contract. Restore only stock vehicle stat setup.
             vehicle.initializeVehicle(mount);
             setObjVar(mount, OBJVAR_MOUNTABLE_PREPARED, true);
         }
