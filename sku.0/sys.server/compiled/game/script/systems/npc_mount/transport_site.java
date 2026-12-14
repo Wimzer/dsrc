@@ -1,0 +1,706 @@
+package script.systems.npc_mount;
+
+import script.*;
+import script.library.*;
+
+// Attached only by encounter_site for kind=transport. The egg owns every
+// generation, including its control device; occupants never own respawn.
+public class transport_site extends script.base_script
+{
+    public static final String K = "npcMountTransport.";
+    public static final String ACTORS = K + "actors";
+    public static final String MOUNT = K + "mount";
+    public static final String DEVICE = K + "device";
+    public static final String STAGE = K + "stage";
+    public static final String NEXT = K + "next";
+    public static final String ROUTES = "datatables/npc_mount/transport_routes.iff";
+    public static final String STOPS = "datatables/npc_mount/transport_stops.iff";
+    public static final int MIN_OCCUPANTS = 5;
+    public static final int LOG_LIMIT = 128;
+
+    public int OnAttach(obj_id self) throws InterruptedException
+    {
+        return transportInitialize(self, null);
+    }
+
+    public int OnInitialize(obj_id self) throws InterruptedException
+    {
+        return transportInitialize(self, null);
+    }
+
+    public int transportInitialize(obj_id self, dictionary params) throws InterruptedException
+    {
+        // Persistent serial invalidates every earlier message chain on reload.
+        setObjVar(self, K + "serial", getIntObjVar(self, K + "serial") + 1);
+        if (hasObjVar(self, ACTORS))
+        {
+            refreshLinks(self);
+            String stage = getStringObjVar(self, STAGE);
+            if ("patrol".equals(stage))
+            {
+                if (allAboard(self))
+                {
+                    depart(self, true);
+                }
+                else
+                {
+                    beginBoard(self, true);
+                }
+            }
+        }
+        schedule(self);
+        return SCRIPT_CONTINUE;
+    }
+
+    public void schedule(obj_id self) throws InterruptedException
+    {
+        dictionary token = new dictionary();
+        token.put("serial", getIntObjVar(self, K + "serial"));
+        messageTo(self, "transportPulse", token, 1.0f, true);
+    }
+
+    public int transportPulse(obj_id self, dictionary params) throws InterruptedException
+    {
+        if (params == null || params.getInt("serial") != getIntObjVar(self, K + "serial"))
+        {
+            return SCRIPT_CONTINUE;
+        }
+        try
+        {
+            updateTransport(self);
+        }
+        finally
+        {
+            if (exists(self))
+            {
+                schedule(self);
+            }
+        }
+        return SCRIPT_CONTINUE;
+    }
+
+    public int row(obj_id self) throws InterruptedException
+    {
+        if (!dataTableOpen(encounter_site.TABLE))
+        {
+            return -1;
+        }
+        for (int r = 0; r < dataTableGetNumRows(encounter_site.TABLE); r++)
+        {
+            if (self.toString().equals(dataTableGetString(encounter_site.TABLE, r, "spawner"))
+                    && "transport".equals(dataTableGetString(encounter_site.TABLE, r, "kind"))
+                    && dataTableGetInt(encounter_site.TABLE, r, "enabled") == 1)
+            {
+                return r;
+            }
+        }
+        return -1;
+    }
+
+    public static boolean owned(obj_id site, obj_id object) throws InterruptedException
+    {
+        return isIdValid(object) && exists(object) && !isPlayer(object)
+                && getObjIdObjVar(object, K + "owner") == site
+                && getIntObjVar(object, K + "generation") == getIntObjVar(site, K + "generation");
+    }
+
+    public static boolean member(obj_id site, obj_id actor) throws InterruptedException
+    {
+        if (!isIdValid(site) || !exists(site) || !owned(site, actor))
+        {
+            return false;
+        }
+        obj_id[] actors = getObjIdArrayObjVar(site, ACTORS);
+        int seat = getIntObjVar(actor, K + "seat");
+        return actors != null && actors.length == 8 && hasObjVar(actor, K + "seat")
+                && seat >= 0 && seat < 8 && actors[seat] == actor;
+    }
+
+    public static boolean living(obj_id actor) throws InterruptedException
+    {
+        return isIdValid(actor) && exists(actor) && !isDead(actor) && !isDisabled(actor) && !ai_lib.isIncapacitated(actor);
+    }
+
+    public void bind(obj_id site, obj_id actor) throws InterruptedException
+    {
+        setObjVar(actor, K + "owner", site);
+        setObjVar(actor, K + "generation", getIntObjVar(site, K + "generation"));
+    }
+
+    public boolean spawnTransport(obj_id self) throws InterruptedException
+    {
+        int r = row(self);
+        if (r < 0 || !"naboo".equals(getLocation(self).area) || isIdValid(getLocation(self).cell))
+        {
+            return false;
+        }
+        location at = new location(dataTableGetFloat(encounter_site.TABLE, r, "x"),
+                dataTableGetFloat(encounter_site.TABLE, r, "y"),
+                dataTableGetFloat(encounter_site.TABLE, r, "z"), "naboo");
+        setObjVar(self, K + "generation", getIntObjVar(self, K + "generation") + 1);
+        obj_id[] actors = new obj_id[8];
+        setObjVar(self, ACTORS, actors);
+        setObjVar(self, STAGE, "board");
+        obj_id mount = createObject(dataTableGetString(encounter_site.TABLE, r, "mount_template"), at);
+        if (!isIdValid(mount))
+        {
+            retire(self, "vehicleSpawn");
+            return false;
+        }
+        bind(self, mount);
+        setObjVar(self, MOUNT, mount);
+        setYaw(mount, dataTableGetFloat(encounter_site.TABLE, r, "yaw"));
+        for (int seat = 0; seat < 8; seat++)
+        {
+            // Stock row levels/equipment/faction, not an encounter-wide override.
+            location ground = new location(at);
+            ground.x += seat < 4 ? -6.0f : 6.0f;
+            ground.z += (seat % 4 - 1.5f) * 3.0f;
+            actors[seat] = create.object(seat == 0
+                    ? dataTableGetString(encounter_site.TABLE, r, "rider_creature") : "stormtrooper", ground);
+            setObjVar(self, ACTORS, actors); // Publish partial allocation for cleanup.
+            if (!isIdValid(actors[seat]))
+            {
+                retire(self, "occupantSpawn");
+                return false;
+            }
+            bind(self, actors[seat]);
+            setObjVar(actors[seat], K + "seat", seat);
+            attachScript(actors[seat], "systems.npc_mount.transport_member");
+        }
+        obj_id inventory = utils.getInventoryContainer(actors[0]);
+        obj_id cd = isIdValid(inventory)
+                ? createObject(dataTableGetString(encounter_site.TABLE, r, "device_template"), inventory, "") : null;
+        if (!isIdValid(cd))
+        {
+            retire(self, "deviceSpawn");
+            return false;
+        }
+        bind(self, cd);
+        setObjVar(self, DEVICE, cd);
+        if (!callable.setCallableCD(mount, cd) || !callable.setCDCallable(cd, mount)
+                || couldPetBeMadeMountable(mount) != MSC_CREATURE_MOUNTABLE || !makePetMountable(mount))
+        {
+            retire(self, "mountConversion");
+            return false;
+        }
+        vehicle.initializeVehicle(mount);
+        setObjVar(mount, mounted_sandtrooper.OBJVAR_MOUNTABLE_PREPARED, true);
+        setInvulnerable(mount, false);
+        pvpSetAttackableOverride(mount, true);
+        attachScript(mount, "systems.npc_mount.transport_vehicle");
+        refreshLinks(self);
+        beginBoard(self, false);
+        return true;
+    }
+
+    public void diagnostic(obj_id self, String event, String detail) throws InterruptedException
+    {
+        try
+        {
+            int n = utils.getIntScriptVar(self, K + "logs");
+            if (n < LOG_LIMIT)
+            {
+                utils.setScriptVar(self, K + "logs", n + 1);
+                squad_monitor.event(self, "transport" + event, "generation=" + getIntObjVar(self, K + "generation")
+                        + " stage=" + getStringObjVar(self, STAGE) + " " + detail
+                        + " diagnostic=" + (n + 1) + "/" + LOG_LIMIT);
+            }
+        }
+        catch (Exception ignored)
+        {
+            // Diagnostics must not become a gameplay prerequisite.
+        }
+    }
+
+    public void refreshLinks(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        if (actors == null)
+        {
+            return;
+        }
+        for (obj_id actor : actors)
+        {
+            if (!member(self, actor))
+            {
+                continue;
+            }
+            utils.removeScriptVar(actor, ai_lib.ALLY_LIST);
+            int n = 0;
+            for (obj_id ally : actors)
+            {
+                if (ally != actor && member(self, ally) && living(ally))
+                {
+                    n++;
+                }
+            }
+            if (!living(actor) || n == 0)
+            {
+                continue;
+            }
+            obj_id[] allies = new obj_id[n];
+            n = 0;
+            for (obj_id ally : actors)
+            {
+                if (ally != actor && member(self, ally) && living(ally))
+                {
+                    allies[n++] = ally;
+                }
+            }
+            ai_lib.establishAgroLink(actor, allies);
+        }
+    }
+
+    public boolean inCombat(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        if (actors != null)
+        {
+            for (obj_id actor : actors)
+            {
+                if (member(self, actor) && living(actor) && (ai_lib.isInCombat(actor) || aiIsTethered(actor)))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public int transportAttacked(obj_id self, dictionary params) throws InterruptedException
+    {
+        if (params == null)
+        {
+            return SCRIPT_CONTINUE;
+        }
+        obj_id source = params.getObjId("source");
+        obj_id attacker = params.getObjId("attacker");
+        if ((!member(self, source) && source != getObjIdObjVar(self, MOUNT))
+                || !owned(self, source) || !living(attacker) || member(self, attacker))
+        {
+            return SCRIPT_CONTINUE;
+        }
+        refreshLinks(self);
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        if (actors != null)
+        {
+            for (obj_id actor : actors)
+            {
+                if (member(self, actor) && living(actor) && pvpCanAttack(actor, attacker))
+                {
+                    if (ai_lib.isInCombat(actor))
+                    {
+                        addHate(actor, attacker, 1);
+                    }
+                    else
+                    {
+                        startCombat(actor, attacker);
+                    }
+                }
+            }
+        }
+        if ("patrol".equals(getStringObjVar(self, STAGE)) || "board".equals(getStringObjVar(self, STAGE))
+                || "reboard".equals(getStringObjVar(self, STAGE)))
+        {
+            beginDeploy(self);
+        }
+        return SCRIPT_CONTINUE;
+    }
+
+    public void beginBoard(obj_id self, boolean again) throws InterruptedException
+    {
+        setObjVar(self, STAGE, again ? "reboard" : "board");
+        setObjVar(self, K + "deadline", getCalendarTime() + 45);
+        diagnostic(self, again ? "Reboard" : "BoardStart", "");
+    }
+
+    public boolean allAboard(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        if (actors == null || actors.length != 8 || !living(mount) || !living(actors[0]) || getRiderId(mount) != actors[0])
+        {
+            return false;
+        }
+        for (obj_id actor : actors)
+        {
+            if (living(actor) && !mounted_sandtrooper.isValidMountedContainment(actor, mount))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public void boardOne(obj_id self) throws InterruptedException
+    {
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        for (int seat = 0; seat < actors.length; seat++)
+        {
+            obj_id actor = actors[seat];
+            if (!living(actor) || getMountId(actor) == mount)
+            {
+                continue;
+            }
+            if (isIdValid(getMountId(actor)))
+            {
+                retire(self, "foreignMount");
+                return;
+            }
+            if (getDistance(actor, getLocation(mount)) > 10.0f)
+            {
+                location beside = getLocation(mount);
+                beside.x -= 6.0f;
+                pathTo(actor, beside);
+                return; // Walk back, do not teleport the squad to its seats.
+            }
+            stop(actor);
+            queueClear(actor);
+            boolean accepted;
+            utils.setScriptVar(actor, K + "transfer", mount);
+            try
+            {
+                accepted = doesMountHaveRoom(mount) && mountCreature(actor, mount);
+            }
+            finally
+            {
+                utils.removeScriptVar(actor, K + "transfer");
+            }
+            diagnostic(self, "Board", "actor=" + actor + " seat=" + seat + " accepted=" + accepted);
+            return; // Next seat on a later frame, driver first.
+        }
+        if (allAboard(self))
+        {
+            depart(self, "reboard".equals(getStringObjVar(self, STAGE)));
+        }
+    }
+
+    public location[] route(obj_id self) throws InterruptedException
+    {
+        dataTableOpen(ROUTES);
+        int n = dataTableGetNumRows(ROUTES);
+        location[] result = new location[n];
+        int r = row(self);
+        for (int i = 0; i < n; i++)
+        {
+            result[i] = new location(dataTableGetFloat(encounter_site.TABLE, r, "x")
+                    + dataTableGetFloat(ROUTES, i, "x"), dataTableGetFloat(encounter_site.TABLE, r, "y"),
+                    dataTableGetFloat(encounter_site.TABLE, r, "z") + dataTableGetFloat(ROUTES, i, "z"), "naboo");
+        }
+        return result;
+    }
+
+    public void depart(obj_id self, boolean resuming) throws InterruptedException
+    {
+        obj_id driver = getObjIdArrayObjVar(self, ACTORS)[0];
+        location[] points = route(self);
+        if (points.length < 3)
+        {
+            retire(self, "routeData");
+            return;
+        }
+        int nearest = 0;
+        for (int i = 1; i < points.length; i++)
+        {
+            if (getDistance(driver, points[i]) < getDistance(driver, points[nearest]))
+            {
+                nearest = i;
+            }
+        }
+        // Rotate the loop, rather than rely on base_class' ignored startPoint.
+        location[] ordered = new location[points.length];
+        for (int i = 0; i < points.length; i++)
+        {
+            ordered[i] = points[(nearest + i) % points.length];
+        }
+        setObjVar(self, STAGE, "patrol");
+        setMovementWalk(driver); // Stock walk pace, no native speed/transform override.
+        ai_lib.setPatrolPath(driver, ordered, 0);
+        diagnostic(self, resuming ? "Resume" : "Depart", "driver=" + driver + " routePoints=" + points.length);
+    }
+
+    public void beginDeploy(obj_id self) throws InterruptedException
+    {
+        removeObjVar(self, K + "calmSince");
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        location here = exists(mount) ? getLocation(mount) : getLocation(self);
+        int nearest = -1;
+        float distance = 20.0f;
+        dataTableOpen(STOPS);
+        for (int i = 0; i < dataTableGetNumRows(STOPS); i++)
+        {
+            location point = new location(dataTableGetFloat(STOPS, i, "x"), dataTableGetFloat(STOPS, i, "y"),
+                    dataTableGetFloat(STOPS, i, "z"), here.area);
+            float gap = getDistance(here, point);
+            if (gap <= distance)
+            {
+                nearest = i;
+                distance = gap;
+            }
+        }
+        setObjVar(self, K + "stop", nearest);
+        setObjVar(self, K + "exit", 1);
+        setObjVar(self, K + "deadline", getCalendarTime() + 8);
+        if (nearest >= 0 && living(mount) && living(actors[0]) && getRiderId(mount) == actors[0])
+        {
+            setObjVar(self, STAGE, "seeking");
+            location target = new location(dataTableGetFloat(STOPS, nearest, "x"), dataTableGetFloat(STOPS, nearest, "y"),
+                    dataTableGetFloat(STOPS, nearest, "z"), here.area);
+            pathTo(actors[0], target);
+        }
+        else
+        {
+            park(self, false);
+        }
+        diagnostic(self, "DeployStart", "stop=" + nearest + " nearest_range=" + distance);
+    }
+
+    public void park(obj_id self, boolean atStop) throws InterruptedException
+    {
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        if (living(actors[0]))
+        {
+            stop(actors[0]);
+            ai_lib.clearPatrolPath(actors[0]);
+        }
+        if (exists(mount))
+        {
+            stop(mount);
+        }
+        location at = exists(mount) ? getLocation(mount) : getLocation(self);
+        float yaw = exists(mount) ? getYaw(mount) : 0.0f;
+        int s = getIntObjVar(self, K + "stop");
+        if (atStop && s >= 0)
+        {
+            at = new location(dataTableGetFloat(STOPS, s, "x"), dataTableGetFloat(STOPS, s, "y"),
+                    dataTableGetFloat(STOPS, s, "z"), at.area);
+            yaw = dataTableGetFloat(STOPS, s, "yaw");
+            if (living(actors[0]))
+            {
+                setYaw(actors[0], yaw);
+            }
+            setYaw(mount, yaw);
+        }
+        setObjVar(self, K + "exitOrigin", at);
+        setObjVar(self, K + "exitYaw", yaw);
+        setObjVar(self, STAGE, "deploy");
+    }
+
+    public location exitPoint(obj_id self, int seat) throws InterruptedException
+    {
+        // Exact approved two banks of four, in proposal JSON exit order.
+        int index = seat == 0 ? 7 : seat - 1;
+        float lateral = index < 4 ? -4.5f : 4.5f;
+        float longitudinal = (index % 4) * 3.0f - 4.5f;
+        double yaw = Math.toRadians(getFloatObjVar(self, K + "exitYaw"));
+        location at = getLocationObjVar(self, K + "exitOrigin");
+        at.x += (float)(Math.cos(yaw) * lateral + Math.sin(yaw) * longitudinal);
+        at.z += (float)(-Math.sin(yaw) * lateral + Math.cos(yaw) * longitudinal);
+        return at;
+    }
+
+    public void exitOne(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        int step = getIntObjVar(self, K + "exit");
+        if (step > 8)
+        {
+            setObjVar(self, STAGE, "combat");
+            return;
+        }
+        int seat = step == 8 ? 0 : step; // Driver last; driver detach ejects all.
+        obj_id actor = actors[seat];
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        if (member(self, actor) && exists(actor))
+        {
+            if (getMountId(actor) == mount)
+            {
+                dismountCreature(actor);
+                if (getMountId(actor) == mount)
+                {
+                    return; // Never move a still-contained actor or eject driver early.
+                }
+            }
+            if (living(actor))
+            {
+                setLocation(actor, exitPoint(self, seat));
+            }
+            diagnostic(self, "Exit", "actor=" + actor + " seat=" + seat + " position=" + getLocation(actor));
+        }
+        setObjVar(self, K + "exit", step + 1);
+    }
+
+    public boolean unobserved(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        for (obj_id actor : actors)
+        {
+            if (living(actor))
+            {
+                obj_id[] players = getPlayerCreaturesInRange(actor, 64.0f);
+                if (players != null && players.length > 0)
+                {
+                    return false;
+                }
+            }
+        }
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        obj_id[] players = exists(mount) ? getPlayerCreaturesInRange(mount, 64.0f) : null;
+        return players == null || players.length == 0;
+    }
+
+    public void updateTransport(obj_id self) throws InterruptedException
+    {
+        if (!hasObjVar(self, ACTORS))
+        {
+            if (getCalendarTime() >= getIntObjVar(self, NEXT))
+            {
+                spawnTransport(self);
+            }
+            return;
+        }
+        if ("retiring".equals(getStringObjVar(self, STAGE)))
+        {
+            cleanupTransport(self);
+            return;
+        }
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        int survivors = 0;
+        for (obj_id actor : actors)
+        {
+            if (member(self, actor) && living(actor))
+            {
+                survivors++;
+            }
+        }
+        refreshLinks(self);
+        boolean combat = inCombat(self);
+        String stage = getStringObjVar(self, STAGE);
+        boolean terminal = !living(actors[0]) || !living(mount) || survivors < MIN_OCCUPANTS
+                || !exists(getObjIdObjVar(self, DEVICE));
+        if (("patrol".equals(stage) || "board".equals(stage) || "reboard".equals(stage))
+                && (combat || terminal))
+        {
+            beginDeploy(self);
+            stage = getStringObjVar(self, STAGE);
+        }
+        if ("seeking".equals(stage))
+        {
+            int s = getIntObjVar(self, K + "stop");
+            location target = new location(dataTableGetFloat(STOPS, s, "x"), dataTableGetFloat(STOPS, s, "y"),
+                    dataTableGetFloat(STOPS, s, "z"), getLocation(self).area);
+            boolean arrived = exists(mount) && getDistance(mount, target) <= 1.0f;
+            if (arrived || terminal || getCalendarTime() >= getIntObjVar(self, K + "deadline"))
+            {
+                park(self, arrived);
+            }
+            return;
+        }
+        if ("deploy".equals(stage))
+        {
+            exitOne(self);
+            return;
+        }
+        if (combat)
+        {
+            removeObjVar(self, K + "calmSince");
+            return;
+        }
+        if (terminal)
+        {
+            if (survivors == 0 || unobserved(self))
+            {
+                retire(self, "losses");
+            }
+            return;
+        }
+        if ("board".equals(stage) || "reboard".equals(stage))
+        {
+            if (getCalendarTime() >= getIntObjVar(self, K + "deadline"))
+            {
+                retire(self, "boardingTimeout");
+            }
+            else
+            {
+                boardOne(self);
+            }
+        }
+        else if ("combat".equals(stage))
+        {
+            if (!hasObjVar(self, K + "calmSince"))
+            {
+                setObjVar(self, K + "calmSince", getCalendarTime());
+            }
+            if (getCalendarTime() - getIntObjVar(self, K + "calmSince") >= 10)
+            {
+                beginBoard(self, true);
+            }
+        }
+        else if ("patrol".equals(stage) && !allAboard(self))
+        {
+            beginDeploy(self); // Forced dismount is not an orphaned passenger.
+        }
+    }
+
+    public void cleanupTransport(obj_id self) throws InterruptedException
+    {
+        obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        if (actors == null)
+        {
+            return;
+        }
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        obj_id cd = getObjIdObjVar(self, DEVICE);
+        for (int i = 1; i <= actors.length; i++)
+        {
+            obj_id actor = actors[i % actors.length]; // Passengers before driver.
+            if (member(self, actor))
+            {
+                utils.removeScriptVar(actor, ai_lib.ALLY_LIST);
+                if (getMountId(actor) == mount)
+                {
+                    dismountCreature(actor);
+                }
+                if (!isDead(actor))
+                {
+                    destroyObject(actor); // Stock corpses/loot are left to stock cleanup.
+                }
+            }
+        }
+        if (owned(self, cd))
+        {
+            callable.setCDCallable(cd, null);
+            destroyObject(cd);
+        }
+        if (owned(self, mount))
+        {
+            removeObjVar(mount, callable.OBJVAR_CALLABLE_CONTROL_DEVICE);
+            destroyObject(mount);
+        }
+        removeObjVar(self, ACTORS);
+        removeObjVar(self, MOUNT);
+        removeObjVar(self, DEVICE);
+    }
+
+    public void retire(obj_id self, String reason) throws InterruptedException
+    {
+        setObjVar(self, STAGE, "retiring");
+        int r = row(self);
+        int delay = r < 0 ? 180 : Math.max(1, dataTableGetInt(encounter_site.TABLE, r, "respawn_seconds"));
+        setObjVar(self, NEXT, getCalendarTime() + delay);
+        diagnostic(self, "Retire", "reason=" + reason + " delay=" + delay);
+        cleanupTransport(self);
+    }
+
+    public int OnDestroy(obj_id self) throws InterruptedException
+    {
+        setObjVar(self, STAGE, "retiring");
+        cleanupTransport(self);
+        return SCRIPT_CONTINUE;
+    }
+}

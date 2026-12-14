@@ -666,6 +666,10 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public static boolean isPrototypeMountTransfer(obj_id rider, obj_id destination, obj_id transferer) throws InterruptedException
     {
+        if (!isIdValid(transferer) && validTransportSeat(rider, destination, true))
+        {
+            return true;
+        }
         // Called only as an exception to ai.ai's building/cell entry check.
         // Native mounting uses a null transferer; ordinary/player moves do not
         // gain permission merely because the NPC has a mount or feature marker.
@@ -693,6 +697,10 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public static boolean isValidMountedContainment(obj_id rider, obj_id container) throws InterruptedException
     {
+        if (validTransportSeat(rider, container, false))
+        {
+            return true;
+        }
         // ai.ai normally destroys outdoor AI found inside another object when a
         // radial is requested. Native mounting legitimately puts this rider in
         // its mount, so exempt only a complete pair whose recorded, native and
@@ -719,6 +727,54 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             return false;
         }
         return getMountId(rider) == mount && getRiderId(mount) == rider;
+    }
+
+    // The exception is an exact eight-slot encounter roster, never a generic
+    // vehicle/passenger permission. Native mounting chooses the first free ARG.
+    public static boolean validTransportSeat(obj_id rider, obj_id mount, boolean transferring) throws InterruptedException
+    {
+        String key = "npcMountTransport.";
+        if (!isIdValid(rider) || !exists(rider) || isPlayer(rider) || isDead(rider)
+                || ai_lib.isIncapacitated(rider) || !hasScript(rider, "systems.npc_mount.transport_member")
+                || !isIdValid(mount) || !exists(mount) || isDead(mount)
+                || !"object/mobile/vehicle/tcg_military_transport.iff".equals(getTemplateName(mount)))
+        {
+            return false;
+        }
+        obj_id site = getObjIdObjVar(rider, key + "owner");
+        if (!isIdValid(site) || !exists(site) || !hasScript(site, "systems.npc_mount.encounter_site")
+                || !hasScript(site, "systems.npc_mount.transport_site")
+                || getObjIdObjVar(site, key + "mount") != mount
+                || getObjIdObjVar(mount, key + "owner") != site
+                || getIntObjVar(site, key + "generation") <= 0
+                || getIntObjVar(rider, key + "generation") != getIntObjVar(site, key + "generation")
+                || getIntObjVar(mount, key + "generation") != getIntObjVar(site, key + "generation")
+                || !hasObjVar(mount, OBJVAR_MOUNTABLE_PREPARED)
+                || "retiring".equals(getStringObjVar(site, key + "stage")))
+        {
+            return false;
+        }
+        obj_id[] actors = getObjIdArrayObjVar(site, key + "actors");
+        int seat = getIntObjVar(rider, key + "seat");
+        obj_id cd = getObjIdObjVar(site, key + "device");
+        if (actors == null || actors.length != 8 || !hasObjVar(rider, key + "seat")
+                || seat < 0 || seat >= 8 || actors[seat] != rider
+                || !isIdValid(cd) || !exists(cd) || getObjIdObjVar(cd, key + "owner") != site
+                || callable.getCallableCD(mount) != cd || callable.getCDCallable(cd) != mount
+                || !utils.isNestedWithin(cd, actors[0]))
+        {
+            return false;
+        }
+        if (transferring)
+        {
+            String stage = getStringObjVar(site, key + "stage");
+            return ("board".equals(stage) || "reboard".equals(stage))
+                    && utils.getObjIdScriptVar(rider, key + "transfer") == mount
+                    && !isIdValid(getMountId(rider))
+                    && (seat == 0 ? !isIdValid(getRiderId(mount)) : getRiderId(mount) == actors[0]);
+        }
+        return getContainedBy(rider) == mount && getMountId(rider) == mount
+                && getRiderId(mount) == actors[0];
     }
 
     public static boolean isPreparedAuxiliaryPair(obj_id rider, obj_id mount, obj_id controlDevice) throws InterruptedException

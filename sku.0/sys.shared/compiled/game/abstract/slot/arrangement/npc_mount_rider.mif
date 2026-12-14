@@ -6,5 +6,33 @@ form "ARGD"
         {
             cstring "rider"
         }
+        chunk "ARG"
+        {
+            cstring "rider1"
+        }
+        chunk "ARG"
+        {
+            cstring "rider2"
+        }
+        chunk "ARG"
+        {
+            cstring "rider3"
+        }
+        chunk "ARG"
+        {
+            cstring "rider4"
+        }
+        chunk "ARG"
+        {
+            cstring "rider5"
+        }
+        chunk "ARG"
+        {
+            cstring "rider6"
+        }
+        chunk "ARG"
+        {
+            cstring "rider7"
+        }
     }
 }

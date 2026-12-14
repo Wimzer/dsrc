@@ -23,6 +23,19 @@ public class encounter_site extends script.base_script
         {
             detachScript(self, "poi.exterior_spawner.exterior_spawner");
         }
+        int row = siteRow(self);
+        if (row >= 0 && "transport".equals(dataTableGetString(TABLE, row, "kind")))
+        {
+            if (!hasScript(self, "systems.npc_mount.transport_site"))
+            {
+                attachScript(self, "systems.npc_mount.transport_site");
+            }
+            else
+            {
+                messageTo(self, "transportInitialize", null, 0.0f, true);
+            }
+            return SCRIPT_CONTINUE;
+        }
         if (getGameTime() < getIntObjVar(self, NEXT))
         {
             messageTo(self, "spawnEncounter", null, getIntObjVar(self, NEXT) - getGameTime(), false);

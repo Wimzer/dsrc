@@ -1,3 +1,4 @@
 site	spawner	enabled	kind	planet	x	y	z	yaw	rider_creature	level	mount_template	device_template	respawn_seconds	note
 s	s	i	s	s	f	f	f	f	s	i	s	s	i	s
 theed_basilisk_test	1095733	1	basilisk	naboo	-4830.0	6.0	4132.0	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	THEED_STARPORT_ARRIVAL_FACING_NORTH_WEST
+theed_transport_test	1095734	1	transport	naboo	-4949.117	6.0	4092.646	141.339	imperial_trooper	0	object/mobile/vehicle/tcg_military_transport.iff	object/intangible/vehicle/tcg_military_transport_pcd.iff	180	DRIVER_AND_SEVEN_STORMTROOPERS_APPROVED_LOOP
