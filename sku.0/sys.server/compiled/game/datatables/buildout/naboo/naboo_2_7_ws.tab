@@ -747,3 +747,5 @@ i	i	h	i	f	f	f	f	f	f	f	s	p
 1095727	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	928.998	6.0	72.86	1	0	0	0	systems.npc_mount.patrol_site	$|
 1095733	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1314.0	6.0	36.0	0.933893	0	-0.357554	0	systems.npc_mount.encounter_site	$|
 1095734	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1194.883	6.0	-3.354	0.331010	0	0.943627	0	systems.npc_mount.encounter_site	$|
+1095735	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1298.369	6.0	21.975	0.933893	0	-0.357554	0	systems.npc_mount.encounter_site	$|
+1095736	0	object/tangible/poi/spawnegg/exterior_spawnegg.iff	0	1305.068	6.0	27.986	0.933893	0	-0.357554	0	systems.npc_mount.encounter_site	$|

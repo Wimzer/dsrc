@@ -85,6 +85,11 @@ public class encounter_site extends script.base_script
         {
             return SCRIPT_CONTINUE; // Disabled placeholder is not a world-origin spawn.
         }
+        String invulnerable = dataTableGetString(TABLE, row, "invulnerable");
+        if (!"none".equals(invulnerable) && !"vehicle".equals(invulnerable) && !"rider".equals(invulnerable))
+        {
+            return SCRIPT_CONTINUE; // Reject a bad protection policy before creating either actor.
+        }
         obj_id previous = getObjIdObjVar(self, RIDER);
         if (!riderUnavailable(previous))
         {
@@ -130,6 +135,8 @@ public class encounter_site extends script.base_script
         setObjVar(rider, "npcMountEncounter.owner", self);
         setObjVar(rider, GENERATION, generation);
         setObjVar(rider, "npcMountEncounter.kind", "basilisk");
+        setObjVar(rider, mount_candidate.INVULNERABLE, invulnerable);
+        setObjVar(mount, mount_candidate.INVULNERABLE, invulnerable);
         setObjVar(rider, "npcMount.riderSpawner", self.toString());
         setObjVar(rider, "npcMount.mountSpawner", self.toString());
         setObjVar(rider, "npcMount.controlDeviceTemplate", dataTableGetString(TABLE, row, "device_template"));

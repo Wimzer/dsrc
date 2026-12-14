@@ -12,6 +12,7 @@ public class mount_candidate extends auxiliary_support
     public static final String EXPLOSION = "clienteffect/combat_explosion_lair_large.cef";
     public static final String WRECK = "npcMountEncounter.wreck";
     public static final String WRECK_AT = "npcMountEncounter.wreckCleanupAt";
+    public static final String INVULNERABLE = "npcMountEncounter.invulnerable";
     public mount_candidate()
     {
     }
@@ -38,7 +39,7 @@ public class mount_candidate extends auxiliary_support
             }
             else
             {
-                setInvulnerable(self, false);
+                setInvulnerable(self, "vehicle".equals(getStringObjVar(self, INVULNERABLE)));
                 pvpSetAttackableOverride(self, true);
                 messageTo(self, "basiliskSelfDestruct", null,
                         Math.max(0, getIntObjVar(self, SELF_DESTRUCT_AT) - getCalendarTime()), true);
@@ -254,7 +255,11 @@ public class mount_candidate extends auxiliary_support
         }
         setCreatureStatic(self, !basilisk);
         setWantSawAttackTriggers(self, false);
-        setInvulnerable(self, !basilisk);
+        setInvulnerable(self, !basilisk || "vehicle".equals(getStringObjVar(self, INVULNERABLE)));
+        if (basilisk)
+        {
+            pvpSetAttackableOverride(self, true); // Invulnerability still wins in native PvP checks.
+        }
         setObjVar(self, "loot.numItems", 0);
         removeObjVar(self, "loot.lootTable");
         ai_lib.setDefaultCalmBehavior(self, ai_lib.BEHAVIOR_SENTINEL);

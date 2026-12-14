@@ -37,7 +37,8 @@ public class basilisk_rider extends mounted_sandtrooper
     public void prepareRider(obj_id self) throws InterruptedException
     {
         setObjVar(self, "npcMountEncounter.kind", "basilisk");
-        setInvulnerable(self, false);
+        setInvulnerable(self, "rider".equals(getStringObjVar(self, mount_candidate.INVULNERABLE))
+                && !hasObjVar(self, ON_FOOT) && !hasObjVar(self, OBJVAR_RETIRED));
         pvpSetAttackableOverride(self, true);
         ai_lib.setDefaultCalmBehavior(self, ai_lib.BEHAVIOR_SENTINEL);
     }
@@ -51,6 +52,15 @@ public class basilisk_rider extends mounted_sandtrooper
     public int OnSawAttack(obj_id self, obj_id defender, obj_id[] attackers) throws InterruptedException
     {
         return SCRIPT_OVERRIDE;
+    }
+
+    public void applyDismountedPatrolView(obj_id self) throws InterruptedException
+    {
+        super.applyDismountedPatrolView(self);
+        if (!isIdValid(getMountId(self)))
+        {
+            setInvulnerable(self, false);
+        }
     }
 
     public int trySetupMountedPair(obj_id self) throws InterruptedException
@@ -337,7 +347,7 @@ public class basilisk_rider extends mounted_sandtrooper
             {
                 setObjVar(mount, mount_candidate.SELF_DESTRUCT_AT, getCalendarTime() + 10);
                 setObjVar(mount, "npcMountEncounter.owner", getObjIdObjVar(rider, "npcMountEncounter.owner"));
-                setInvulnerable(mount, false);
+                setInvulnerable(mount, "vehicle".equals(getStringObjVar(mount, mount_candidate.INVULNERABLE)));
                 pvpSetAttackableOverride(mount, true);
                 messageTo(mount, "basiliskSelfDestruct", null, 10.0f, true);
             }
@@ -375,6 +385,9 @@ public class basilisk_rider extends mounted_sandtrooper
                 return SCRIPT_CONTINUE;
             }
         }
+        // The rider is now detached, including when placement needs a retry.
+        setInvulnerable(self, false);
+        pvpSetAttackableOverride(self, true);
         if (!hasObjVar(self, FOOT_PLACED) && !isDead(self) && !ai_lib.isIncapacitated(self))
         {
             location origin = getLocation(mount);
