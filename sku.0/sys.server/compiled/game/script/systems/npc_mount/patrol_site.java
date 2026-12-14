@@ -100,6 +100,7 @@ public class patrol_site extends squad_coordinator
             controllingFaction(self);
         }
         equipMembers(self); // Adopt groups created before the stock equip helper was added.
+        squad_binding.refreshAgroLinks(self);
         activateSquad(self);
     }
 
@@ -371,6 +372,7 @@ public class patrol_site extends squad_coordinator
         }
         attachScript(leader, "systems.npc_mount.mounted_sandtrooper");
         equipMembers(self);
+        squad_binding.refreshAgroLinks(self);
         utils.setScriptVar(self, ROSTER_MASK, (1 << actors.length) - 1);
         utils.removeScriptVar(self, ROSTER_PENDING);
         squad_monitor.event(self, "siteSpawn", "faction=" + faction + " members=" + actors.length + " generation=" + generation);
@@ -451,6 +453,7 @@ public class patrol_site extends squad_coordinator
         obj_id device = getObjIdObjVar(self, DEVICE);
         setObjVar(self, OBJVAR_EPOCH, getIntObjVar(self, OBJVAR_EPOCH) + 1);
         clearFormationHold(self);
+        squad_binding.clearAgroLinks(self);
         removeObjVar(self, squad_binding.SITE_ACTORS);
         removeObjVar(self, OBJVAR_MEMBERS);
         removeObjVar(self, MOUNT);
@@ -546,6 +549,7 @@ public class patrol_site extends squad_coordinator
                 : (1 << memberCount(self)) - 1;
         if (present != previous)
         {
+            squad_binding.refreshAgroLinks(self);
             // Clear dead masks/roster slots, not the stable SITE_ACTORS ownership.
             // Fresh follow orders invalidate samples for the old physical layout.
             reconcile(self);

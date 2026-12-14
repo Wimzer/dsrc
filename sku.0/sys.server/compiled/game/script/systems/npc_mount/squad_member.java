@@ -130,6 +130,7 @@ public class squad_member extends script.base_script
     {
         if (eligible(self) && managed(self))
         {
+            squad_binding.refreshAgroLinks(getObjIdObjVar(self, OBJVAR_COORDINATOR));
             squad_monitor.prepareMember(self);
             squad_monitor.applyPatrolView(self);
             startHandshake(self);
@@ -1171,6 +1172,17 @@ public class squad_member extends script.base_script
     public int OnEnteredCombat(obj_id self) throws InterruptedException
     {
         signal(self, "combatEntered");
+        if (eligible(self) && managed(self))
+        {
+            // Stock damage handling already triggers these links. Also cover
+            // acquisition/retaliation before a hit, without broad guard assist.
+            squad_binding.refreshAgroLinks(getObjIdObjVar(self, OBJVAR_COORDINATOR));
+            obj_id target = getHateTarget(self);
+            if (isIdValid(target) && exists(target) && !isDead(target) && pvpCanAttack(self, target))
+            {
+                ai_lib.triggerAgroLinks(self, target);
+            }
+        }
         return SCRIPT_CONTINUE;
     }
 
