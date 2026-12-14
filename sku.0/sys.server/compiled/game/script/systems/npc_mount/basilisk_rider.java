@@ -10,6 +10,9 @@ public class basilisk_rider extends mounted_sandtrooper
     public static final String SHOT = "npcMountEncounter.nextShot.";
     public static final String VOLLEY_DIAGNOSTICS = "npcMountEncounter.volleyDiagnostics";
     public static final int VOLLEY_DIAGNOSTIC_LIMIT = 128;
+    public static final String ON_FOOT = "npcMountEncounter.onFoot";
+    public static final String FOOT_PLACED = "npcMountEncounter.footPlaced";
+    public static final String WRECK_MOUNT = "npcMountEncounter.wreckMount";
 
     public int OnAttach(obj_id self) throws InterruptedException
     {
@@ -19,6 +22,14 @@ public class basilisk_rider extends mounted_sandtrooper
 
     public int OnInitialize(obj_id self) throws InterruptedException
     {
+        obj_id mount = hasObjVar(self, WRECK_MOUNT) ? getObjIdObjVar(self, WRECK_MOUNT) : getRecordedMount(self);
+        if (isIdValid(mount) && exists(mount)
+                && (hasObjVar(mount, mount_candidate.WRECK) || isDisabled(mount)))
+        {
+            dictionary d = new dictionary();
+            d.put("mount", mount);
+            basiliskVehicleDisabled(self, d);
+        }
         prepareRider(self);
         return super.OnInitialize(self);
     }
@@ -192,6 +203,11 @@ public class basilisk_rider extends mounted_sandtrooper
     public void attack(obj_id target) throws InterruptedException
     {
         obj_id self = getSelf();
+        if (hasObjVar(self, ON_FOOT))
+        {
+            super.attack(target); // Normal weapon, stock creature_combat.
+            return;
+        }
         String[] priority = {"basilisk_missile", "basilisk_laser"};
         for (String id : priority)
         {
@@ -222,6 +238,11 @@ public class basilisk_rider extends mounted_sandtrooper
 
     public void move(obj_id target) throws InterruptedException
     {
+        if (hasObjVar(getSelf(), ON_FOOT))
+        {
+            super.move(target);
+            return;
+        }
         // Stationary test encounter: do not chase or retreat with the vehicle.
         if (isIdValid(target) && exists(target))
         {
@@ -296,6 +317,13 @@ public class basilisk_rider extends mounted_sandtrooper
 
     public void cleanupOwnedMount(obj_id rider, obj_id mount) throws InterruptedException
     {
+        if (hasObjVar(mount, mount_candidate.WRECK))
+        {
+            // Disabled vehicle owns its one-second explosion display/cleanup.
+            // Never turn a killed droid into the empty-droid countdown.
+            removeObjVar(mount, callable.OBJVAR_CALLABLE_CONTROL_DEVICE);
+            return;
+        }
         removeObjVar(mount, callable.OBJVAR_CALLABLE_CONTROL_DEVICE);
         setObjVar(rider, PRESERVED, mount);
         if (hasObjVar(rider, mount_candidate.RIDER_LOST))
@@ -324,6 +352,68 @@ public class basilisk_rider extends mounted_sandtrooper
         {
             messageTo(owner, "encounterRiderLost", null, 0.0f, true);
         }
+    }
+
+    public int basiliskVehicleDisabled(obj_id self, dictionary params) throws InterruptedException
+    {
+        obj_id mount = params == null ? getObjIdObjVar(self, WRECK_MOUNT) : params.getObjId("mount");
+        if (!isIdValid(mount) || !exists(mount) || !isOwnedAuxiliary(self, mount, ROLE_MOUNT)
+                || (!hasObjVar(mount, mount_candidate.WRECK) && !isDisabled(mount)))
+        {
+            return SCRIPT_CONTINUE;
+        }
+        setObjVar(self, WRECK_MOUNT, mount);
+        setObjVar(self, ON_FOOT, true); // Durable before native detach/cleanup.
+        setObjVar(self, OBJVAR_RETIRED, true);
+        setup_sequence.clear(self);
+        if (getMountId(self) == mount)
+        {
+            dismountCreature(self);
+            if (getMountId(self) == mount)
+            {
+                messageTo(self, "basiliskVehicleDisabled", params, 0.5f, true);
+                return SCRIPT_CONTINUE;
+            }
+        }
+        if (!hasObjVar(self, FOOT_PLACED) && !isDead(self) && !ai_lib.isIncapacitated(self))
+        {
+            location origin = getLocation(mount);
+            location clear = null;
+            // Four small, collision-screened searches beside the 8.8m hull;
+            // never drop the rider at the vehicle centre or into a building.
+            for (int side = 0; side < 4 && clear == null; side++)
+            {
+                double yaw = Math.toRadians(getYaw(mount) + side * 90.0f);
+                location lower = new location(origin);
+                lower.x += (float)Math.cos(yaw) * 7.0f - 0.75f;
+                lower.z -= (float)Math.sin(yaw) * 7.0f + 0.75f;
+                location upper = new location(lower);
+                upper.x += 1.5f;
+                upper.z += 1.5f;
+                clear = getGoodLocationAvoidCollidables(1.0f, 1.0f, lower, upper, false, false, 0.5f);
+            }
+            if (clear == null || !setLocation(self, clear))
+            {
+                messageTo(self, "basiliskVehicleDisabled", params, 1.0f, true);
+                return SCRIPT_CONTINUE;
+            }
+            setObjVar(self, FOOT_PLACED, true);
+        }
+        cleanupAuxiliaries(self, false, false);
+        obj_id attacker = getObjIdObjVar(mount, "npcMountEncounter.wreckAttacker");
+        if (!isDead(self) && !ai_lib.isIncapacitated(self) && isIdValid(attacker)
+                && exists(attacker) && !isDead(attacker) && pvpCanAttack(self, attacker))
+        {
+            if (ai_lib.isInCombat(self))
+            {
+                addHate(self, attacker, 1);
+            }
+            else
+            {
+                startCombat(self, attacker);
+            }
+        }
+        return SCRIPT_CONTINUE;
     }
 
     public int OnIncapacitated(obj_id self, obj_id killer) throws InterruptedException

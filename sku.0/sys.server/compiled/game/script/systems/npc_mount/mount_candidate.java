@@ -10,6 +10,8 @@ public class mount_candidate extends auxiliary_support
     public static final String RIDER_LOST = "npcMountEncounter.riderLost";
     public static final String SELF_DESTRUCT_TEXT = "Rider not detected, self-destruct authorized";
     public static final String EXPLOSION = "clienteffect/combat_explosion_lair_large.cef";
+    public static final String WRECK = "npcMountEncounter.wreck";
+    public static final String WRECK_AT = "npcMountEncounter.wreckCleanupAt";
     public mount_candidate()
     {
     }
@@ -21,6 +23,11 @@ public class mount_candidate extends auxiliary_support
 
     public int OnInitialize(obj_id self) throws InterruptedException
     {
+        obj_id rider = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
+        if (hasObjVar(self, WRECK) || (mounted_sandtrooper.isBasiliskVehicle(rider, self) && isDisabled(self)))
+        {
+            return OnObjectDisabled(self, getObjIdObjVar(self, "npcMountEncounter.wreckAttacker"));
+        }
         if (hasObjVar(self, SELF_DESTRUCT_AT))
         {
             // Retain the calendar deadline with the object across reload;
@@ -106,6 +113,123 @@ public class mount_candidate extends auxiliary_support
         return super.OnDeath(self, killer, corpseId);
     }
 
+    public int OnObjectDamaged(obj_id self, obj_id attacker, obj_id weapon, int damage) throws InterruptedException
+    {
+        // GOT_vehicle bypasses CreatureObject's HAM damage trigger and uses
+        // TangibleObject::applyDamage -> TRIG_OBJECT_DAMAGED (not creature).
+        if (damage > 0)
+        {
+            retaliate(self, attacker);
+        }
+        return SCRIPT_CONTINUE;
+    }
+
+    public void retaliate(obj_id self, obj_id attacker) throws InterruptedException
+    {
+        obj_id rider = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
+        if (mounted_sandtrooper.isBasiliskVehicle(rider, self) && !isDead(rider)
+                && !ai_lib.isIncapacitated(rider) && !hasObjVar(self, WRECK)
+                && !hasObjVar(rider, mounted_sandtrooper.OBJVAR_RETIRED)
+                && getMountId(rider) == self && getRiderId(self) == rider
+                && isIdValid(attacker) && exists(attacker) && !isDead(attacker) && pvpCanAttack(rider, attacker))
+        {
+            if (ai_lib.isInCombat(rider))
+            {
+                addHate(rider, attacker, 1);
+            }
+            else
+            {
+                startCombat(rider, attacker);
+            }
+        }
+    }
+
+    public int OnObjectDisabled(obj_id self, obj_id killer) throws InterruptedException
+    {
+        obj_id rider = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
+        if (!mounted_sandtrooper.isBasiliskVehicle(rider, self) && !hasObjVar(self, WRECK))
+        {
+            return SCRIPT_CONTINUE; // Ordinary mount/vehicle behavior unchanged.
+        }
+        if (hasObjVar(self, SELF_DESTRUCT_AT))
+        {
+            finishBasiliskCleanup(self); // Player killed empty droid before countdown.
+            return SCRIPT_CONTINUE;
+        }
+        if (!hasObjVar(self, WRECK))
+        {
+            setObjVar(self, WRECK, true);
+            setObjVar(self, WRECK_AT, getCalendarTime() + 1);
+            setObjVar(self, "npcMountEncounter.wreckAttacker", killer);
+            obj_id cd = callable.getCallableCD(self);
+            if (isIdValid(cd))
+            {
+                setObjVar(self, "npcMountEncounter.wreckDevice", cd);
+            }
+            try
+            {
+                playClientEffectObj(self, EXPLOSION, self, "");
+            }
+            finally
+            {
+                requestWreckDismount(self, rider);
+                messageTo(self, "basiliskWreckCleanup", null, 1.0f, true);
+            }
+        }
+        else
+        {
+            requestWreckDismount(self, rider);
+            messageTo(self, "basiliskWreckCleanup", null,
+                    Math.max(0, getIntObjVar(self, WRECK_AT) - getCalendarTime()), true);
+        }
+        return SCRIPT_CONTINUE;
+    }
+
+    public void requestWreckDismount(obj_id self, obj_id rider) throws InterruptedException
+    {
+        if (isIdValid(rider) && exists(rider))
+        {
+            dictionary d = new dictionary();
+            d.put("mount", self);
+            messageTo(rider, "basiliskVehicleDisabled", d, 0.0f, true);
+        }
+    }
+
+    public int basiliskWreckCleanup(obj_id self, dictionary params) throws InterruptedException
+    {
+        if (!exists(self) || !hasObjVar(self, WRECK))
+        {
+            return SCRIPT_CONTINUE;
+        }
+        obj_id rider = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
+        if (isIdValid(rider) && exists(rider) && !isDead(rider) && !ai_lib.isIncapacitated(rider)
+                && (!hasObjVar(rider, "npcMountEncounter.onFoot") || getMountId(rider) == self
+                    || !hasObjVar(rider, "npcMountEncounter.footPlaced")))
+        {
+            requestWreckDismount(self, rider);
+            messageTo(self, "basiliskWreckCleanup", null, 1.0f, true);
+            return SCRIPT_CONTINUE;
+        }
+        if (getCalendarTime() < getIntObjVar(self, WRECK_AT))
+        {
+            messageTo(self, "basiliskWreckCleanup", null, 1.0f, true);
+            return SCRIPT_CONTINUE;
+        }
+        // The rider transition clears the PCD before this wreck is destroyed.
+        // Also reclaim it if the rider disappeared before that transition.
+        obj_id cd = getObjIdObjVar(self, "npcMountEncounter.wreckDevice");
+        if (isIdValid(cd) && exists(cd)
+                && getObjIdObjVar(cd, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER) == rider
+                && mounted_sandtrooper.ROLE_CONTROL_DEVICE.equals(
+                    getStringObjVar(cd, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE)))
+        {
+            callable.setCDCallable(cd, null);
+            destroyObject(cd);
+        }
+        finishBasiliskCleanup(self);
+        return SCRIPT_CONTINUE;
+    }
+
     public void prepareCandidate(obj_id self) throws InterruptedException
     {
         if (!mounted_sandtrooper.isFromSpawner(self, mounted_sandtrooper.getMountSpawner(self)))
@@ -145,16 +269,7 @@ public class mount_candidate extends auxiliary_support
 
     public int OnCreatureDamaged(obj_id self, obj_id attacker, obj_id weapon, int[] damage) throws InterruptedException
     {
-        obj_id owner = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
-        if (mounted_sandtrooper.isBasiliskVehicle(owner, self) && !isDead(owner)
-                && !ai_lib.isIncapacitated(owner) && !hasObjVar(owner, mounted_sandtrooper.OBJVAR_RETIRED)
-                && getMountId(owner) == self && getRiderId(self) == owner
-                && isIdValid(attacker) && exists(attacker) && !isDead(attacker) && pvpCanAttack(owner, attacker))
-        {
-            // The vehicle does not run a second combat AI. A real hit wakes its
-            // seated rider through normal combat; proximity alone never does.
-            startCombat(owner, attacker);
-        }
+        retaliate(self, attacker);
         return SCRIPT_CONTINUE;
     }
 
