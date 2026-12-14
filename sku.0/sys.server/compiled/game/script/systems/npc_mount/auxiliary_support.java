@@ -74,7 +74,7 @@ public class auxiliary_support extends script.base_script
             return;
         }
         obj_id owner = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
-        if (!isIdValid(owner) || !exists(owner) || !hasScript(owner, "systems.npc_mount.mounted_sandtrooper"))
+        if (!isIdValid(owner) || !exists(owner) || !mounted_sandtrooper.hasMountedCombatScript(owner))
         {
             return;
         }

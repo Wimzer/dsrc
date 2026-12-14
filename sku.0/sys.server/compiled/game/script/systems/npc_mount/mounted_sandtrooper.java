@@ -671,7 +671,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         // gain permission merely because the NPC has a mount or feature marker.
         if (isIdValid(transferer) || !isIdValid(rider) || !exists(rider) || isPlayer(rider)
                 || isDead(rider) || ai_lib.isIncapacitated(rider)
-                || !hasScript(rider, "systems.npc_mount.mounted_sandtrooper")
+                || !hasMountedCombatScript(rider)
                 || !hasObjVar(rider, OBJVAR_FEATURE) || hasObjVar(rider, OBJVAR_RETIRED)
                 || hasObjVar(rider, OBJVAR_SETUP_COMPLETE)
                 || utils.hasScriptVar(rider, SCRIPTVAR_CLEANUP)
@@ -699,7 +699,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         // actual containment links all still agree.
         if (!isIdValid(rider) || !exists(rider) || isPlayer(rider) || isDead(rider)
                 || ai_lib.isIncapacitated(rider) || !isIdValid(container) || !exists(container)
-                || !hasScript(rider, "systems.npc_mount.mounted_sandtrooper")
+                || !hasMountedCombatScript(rider)
                 || !hasObjVar(rider, OBJVAR_FEATURE) || !hasObjVar(rider, OBJVAR_SETUP_COMPLETE)
                 || hasObjVar(rider, OBJVAR_RETIRED) || setup_sequence.pending(rider)
                 || utils.hasScriptVar(rider, SCRIPTVAR_CLEANUP)
@@ -1027,11 +1027,11 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         applyDismountedPatrolView(self);
         if (actualMount != mount && isOwnedAuxiliary(self, actualMount, ROLE_MOUNT))
         {
-            destroyObject(actualMount);
+            cleanupOwnedMount(self, actualMount);
         }
         if (isOwnedAuxiliary(self, mount, ROLE_MOUNT))
         {
-            destroyObject(mount);
+            cleanupOwnedMount(self, mount);
         }
         if (isOwnedAuxiliary(self, controlDevice, ROLE_CONTROL_DEVICE))
         {
@@ -1052,6 +1052,31 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         {
             squad_monitor.applyPatrolView(self);
         }
+    }
+
+    public void cleanupOwnedMount(obj_id rider, obj_id mount) throws InterruptedException
+    {
+        destroyObject(mount);
+    }
+
+    public static boolean hasMountedCombatScript(obj_id rider) throws InterruptedException
+    {
+        return hasScript(rider, "systems.npc_mount.mounted_sandtrooper")
+                || (hasScript(rider, "systems.npc_mount.basilisk_rider")
+                    && "basilisk".equals(getStringObjVar(rider, "npcMountEncounter.kind")));
+    }
+
+    public static boolean isBasiliskVehicle(obj_id rider, obj_id mount) throws InterruptedException
+    {
+        return isIdValid(rider) && exists(rider) && !isPlayer(rider)
+                && hasScript(rider, "systems.npc_mount.basilisk_rider")
+                && "basilisk".equals(getStringObjVar(rider, "npcMountEncounter.kind"))
+                && isIdValid(mount) && exists(mount)
+                && "object/mobile/vehicle/basilisk_war_droid.iff".equals(getTemplateName(mount))
+                && getObjIdObjVar(mount, OBJVAR_AUXILIARY_OWNER) == rider
+                && ROLE_MOUNT.equals(getStringObjVar(mount, OBJVAR_AUXILIARY_ROLE))
+                && (getObjIdObjVar(rider, OBJVAR_MOUNT) == mount
+                    || getObjIdObjVar(rider, "npcMountEncounter.preservedVehicle") == mount);
     }
 
     public boolean isOwnedAuxiliary(obj_id rider, obj_id auxiliary, String role) throws InterruptedException

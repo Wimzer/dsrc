@@ -1,0 +1,3 @@
+site	spawner	enabled	kind	planet	x	y	z	yaw	rider_creature	level	mount_template	device_template	respawn_seconds	note
+s	s	i	s	s	f	f	f	f	s	i	s	s	i	s
+theed_basilisk_test	1095733	1	basilisk	naboo	-4830.0	6.0	4132.0	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	THEED_STARPORT_ARRIVAL_FACING_NORTH_WEST
