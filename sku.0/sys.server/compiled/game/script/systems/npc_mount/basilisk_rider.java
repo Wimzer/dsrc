@@ -8,6 +8,8 @@ public class basilisk_rider extends mounted_sandtrooper
     public static final String WEAPONS = "datatables/npc_mount/mount_weapons.iff";
     public static final String PRESERVED = "npcMountEncounter.preservedVehicle";
     public static final String SHOT = "npcMountEncounter.nextShot.";
+    public static final String VOLLEY_DIAGNOSTICS = "npcMountEncounter.volleyDiagnostics";
+    public static final int VOLLEY_DIAGNOSTIC_LIMIT = 128;
 
     public int OnAttach(obj_id self) throws InterruptedException
     {
@@ -107,28 +109,114 @@ public class basilisk_rider extends mounted_sandtrooper
 
     public boolean canFire(obj_id self, obj_id target) throws InterruptedException
     {
-        return canDriveMountedPair(self) && hasObjVar(self, OBJVAR_SETUP_COMPLETE)
-                && isMountCandidate(getRecordedMount(self))
-                && isBasiliskVehicle(self, getRecordedMount(self)) && ai_lib.isInCombat(self) && !aiIsTethered(self)
-                && isIdValid(target) && exists(target) && !isDead(target) && pvpCanAttack(self, target)
-                && getDistance(self, target) <= 64.0f && canSee(self, target);
+        return fireRejection(self, target).length() == 0;
+    }
+
+    public String fireRejection(obj_id self, obj_id target) throws InterruptedException
+    {
+        if (!isIdValid(self) || !exists(self) || !canDriveMountedPair(self)
+                || !hasObjVar(self, OBJVAR_SETUP_COMPLETE) || !isMountCandidate(getRecordedMount(self))
+                || !isBasiliskVehicle(self, getRecordedMount(self)) || !ai_lib.isInCombat(self) || aiIsTethered(self))
+        {
+            return "state";
+        }
+        if (!isIdValid(target) || !exists(target) || isDead(target) || !pvpCanAttack(self, target))
+        {
+            return "state_target";
+        }
+        if (getDistance(self, target) > 64.0f)
+        {
+            return "range";
+        }
+        return canSee(self, target) ? "" : "los";
+    }
+
+    public obj_id projectileAnchor(obj_id self) throws InterruptedException
+    {
+        obj_id mount = getRecordedMount(self);
+        if (!isIdValid(mount) || !exists(mount))
+        {
+            return null;
+        }
+        obj_id anchor = getClosestPlayer(getLocation(mount));
+        return isIdValid(anchor) && exists(anchor) && isPlayer(anchor) && getDistance(mount, anchor) <= 128.0f
+                ? anchor : null;
+    }
+
+    // Requested test diagnostics only: no timer, no persistent budget, no combat
+    // decisions depend on logging. The final permitted record names the cap.
+    public void volleyDiagnostic(obj_id self, obj_id target, String id, int row, String phase,
+            boolean accepted, String reason, String queueResult, obj_id anchor, String projectileResult) throws InterruptedException
+    {
+        try
+        {
+            int count = utils.getIntScriptVar(self, VOLLEY_DIAGNOSTICS);
+            if (count >= VOLLEY_DIAGNOSTIC_LIMIT)
+            {
+                return;
+            }
+            utils.setScriptVar(self, VOLLEY_DIAGNOSTICS, count + 1);
+            String hardpoints = "";
+            String templates = "";
+            for (int barrel = 0; row >= 0 && barrel < dataTableGetNumRows(WEAPONS); barrel++)
+            {
+                if (id.equals(dataTableGetString(WEAPONS, barrel, "weapon_id")))
+                {
+                    hardpoints += (hardpoints.length() == 0 ? "" : ",") + dataTableGetString(WEAPONS, barrel, "origin_hardpoint");
+                    String template = dataTableGetString(WEAPONS, barrel, "projectile_template");
+                    if (templates.indexOf(template) < 0)
+                    {
+                        templates += (templates.length() == 0 ? "" : ",") + template;
+                    }
+                }
+            }
+            if ("queue".equals(phase))
+            {
+                anchor = projectileAnchor(self);
+            }
+            squad_monitor.event(getObjIdObjVar(self, "npcMountEncounter.owner"), "basiliskVolley",
+                    "rider=" + self + " mount=" + getRecordedMount(self) + " target=" + target
+                    + " weapon_id=" + id + " command=" + (row >= 0 ? dataTableGetString(WEAPONS, row, "command") : "none")
+                    + " phase=" + phase + " accepted=" + accepted + " reason=" + reason
+                    + " queue_result=" + queueResult + " hardpoints=" + hardpoints
+                    + " projectile_template=" + templates + " anchor_found=" + isIdValid(anchor) + " anchor_player=" + anchor
+                    + " projectile_result=" + projectileResult + " diagnostic=" + (count + 1) + "/" + VOLLEY_DIAGNOSTIC_LIMIT
+                    + (count + 1 == VOLLEY_DIAGNOSTIC_LIMIT ? " limit_reached=true" : ""));
+        }
+        catch (Exception ignored)
+        {
+            // An unavailable logger must not reject damage, queueing or playback.
+        }
     }
 
     public void attack(obj_id target) throws InterruptedException
     {
         obj_id self = getSelf();
-        if (!canFire(self, target))
+        String[] priority = {"basilisk_missile", "basilisk_laser"};
+        for (String id : priority)
         {
-            return; // Never fall through to rifle playback or on-foot mount guns.
-        }
-        int missile = weaponRow("basilisk_missile");
-        int laser = weaponRow("basilisk_laser");
-        int row = missile >= 0 && ready(self, missile) ? missile : laser;
-        if (row >= 0 && ready(self, row))
-        {
+            int row = weaponRow(id);
+            String reason = row < 0 ? "weapon_data" : fireRejection(self, target);
+            if (reason.length() > 0)
+            {
+                volleyDiagnostic(self, target, id, row, "queue", false, reason, "not_queued", null, "not_attempted");
+                if (row < 0)
+                {
+                    continue;
+                }
+                return;
+            }
+            if (!ready(self, row))
+            {
+                volleyDiagnostic(self, target, id, row, "queue", false, "cooldown", "not_queued", null, "not_attempted");
+                continue;
+            }
             faceTo(self, target);
-            queueCommand(self, getStringCrc(dataTableGetString(WEAPONS, row, "command").toLowerCase()),
+            boolean queued = queueCommand(self, getStringCrc(dataTableGetString(WEAPONS, row, "command").toLowerCase()),
                     target, "", COMMAND_PRIORITY_DEFAULT);
+            volleyDiagnostic(self, target, id, row, "queue", queued, "command_queue", "" + queued, null,
+                    queued ? "pending_dispatch" : "not_attempted");
+            return;
         }
     }
 
@@ -154,16 +242,23 @@ public class basilisk_rider extends mounted_sandtrooper
     public int fire(obj_id self, obj_id target, String id, String params) throws InterruptedException
     {
         int row = weaponRow(id);
-        if (row < 0 || !canFire(self, target))
+        String rejection = row < 0 ? "weapon_data" : fireRejection(self, target);
+        if (rejection.length() > 0)
         {
+            volleyDiagnostic(self, target, id, row, "dispatch", false, rejection, "dispatched", null, "not_attempted");
             return SCRIPT_OVERRIDE;
         }
         String group = dataTableGetString(WEAPONS, row, "cooldown_group");
         // Native queue may already own this command's cooldown by dispatch time.
         // The accepted-shot fence also rejects duplicate queued callbacks.
-        if (getGameTime() < utils.getFloatScriptVar(self, SHOT + group)
-                || !combatStandardAction(dataTableGetString(WEAPONS, row, "combat_action"), self, target, params, "", ""))
+        if (getGameTime() < utils.getFloatScriptVar(self, SHOT + group))
         {
+            volleyDiagnostic(self, target, id, row, "dispatch", false, "cooldown", "dispatched", null, "not_attempted");
+            return SCRIPT_OVERRIDE;
+        }
+        if (!combatStandardAction(dataTableGetString(WEAPONS, row, "combat_action"), self, target, params, "", ""))
+        {
+            volleyDiagnostic(self, target, id, row, "dispatch", false, "combat_action", "dispatched", null, "not_attempted");
             return SCRIPT_OVERRIDE;
         }
         utils.setScriptVar(self, SHOT + group, getGameTime() + dataTableGetFloat(WEAPONS, row, "cooldown_seconds"));
@@ -173,47 +268,78 @@ public class basilisk_rider extends mounted_sandtrooper
         {
             // A synchronous rider death/dismount must not emit a late bolt.
             // A killing hit is still a shot: target death alone must not hide it.
+            volleyDiagnostic(self, target, id, row, "dispatch", true, "state_after_action", "dispatched", null, "not_attempted");
             return SCRIPT_CONTINUE;
         }
         obj_id mount = getRecordedMount(self);
-        obj_id anchor = getClosestPlayer(getLocation(mount));
-        if (!isIdValid(anchor) || !exists(anchor) || !isPlayer(anchor) || getDistance(mount, anchor) > 128.0f)
+        obj_id anchor = projectileAnchor(self);
+        if (!isIdValid(anchor))
         {
+            volleyDiagnostic(self, target, id, row, "dispatch", true, "no_anchor", "dispatched", null, "not_attempted");
             return SCRIPT_CONTINUE; // Damage does not depend on a spectator.
         }
+        String projectileResult = "";
         for (int barrel = 0; barrel < dataTableGetNumRows(WEAPONS); barrel++)
         {
             if (id.equals(dataTableGetString(WEAPONS, barrel, "weapon_id")))
             {
-                createClientProjectileObjectToObject(anchor, dataTableGetString(WEAPONS, barrel, "projectile_template"),
+                boolean sent = createClientProjectileObjectToObject(anchor, dataTableGetString(WEAPONS, barrel, "projectile_template"),
                         mount, dataTableGetString(WEAPONS, barrel, "origin_hardpoint"), target, "root",
                         dataTableGetFloat(WEAPONS, barrel, "projectile_speed"), 3.0f, false, 0, 0, 0, 0);
+                projectileResult += (projectileResult.length() == 0 ? "" : ",")
+                        + dataTableGetString(WEAPONS, barrel, "origin_hardpoint") + ":" + sent;
             }
         }
+        volleyDiagnostic(self, target, id, row, "dispatch", true, "combat_action", "dispatched", anchor, projectileResult);
         return SCRIPT_CONTINUE;
     }
 
     public void cleanupOwnedMount(obj_id rider, obj_id mount) throws InterruptedException
     {
-        if (isDead(rider))
+        removeObjVar(mount, callable.OBJVAR_CALLABLE_CONTROL_DEVICE);
+        setObjVar(rider, PRESERVED, mount);
+        if (hasObjVar(rider, mount_candidate.RIDER_LOST))
         {
-            destroyObject(mount);
+            if (isDead(mount) || ai_lib.isIncapacitated(mount))
+            {
+                destroyObject(mount);
+                return;
+            }
+            if (!hasObjVar(mount, mount_candidate.SELF_DESTRUCT_AT))
+            {
+                setObjVar(mount, mount_candidate.SELF_DESTRUCT_AT, getCalendarTime() + 10);
+                setObjVar(mount, "npcMountEncounter.owner", getObjIdObjVar(rider, "npcMountEncounter.owner"));
+                setInvulnerable(mount, false);
+                pvpSetAttackableOverride(mount, true);
+                messageTo(mount, "basiliskSelfDestruct", null, 10.0f, true);
+            }
         }
-        else
+    }
+
+    public void notifyRiderLost(obj_id self) throws InterruptedException
+    {
+        setObjVar(self, mount_candidate.RIDER_LOST, true);
+        obj_id owner = getObjIdObjVar(self, "npcMountEncounter.owner");
+        if (isIdValid(owner) && exists(owner))
         {
-            removeObjVar(mount, callable.OBJVAR_CALLABLE_CONTROL_DEVICE);
-            setObjVar(rider, PRESERVED, mount);
+            messageTo(owner, "encounterRiderLost", null, 0.0f, true);
         }
+    }
+
+    public int OnIncapacitated(obj_id self, obj_id killer) throws InterruptedException
+    {
+        notifyRiderLost(self);
+        return super.OnIncapacitated(self, killer);
     }
 
     public int OnDeath(obj_id self, obj_id killer, obj_id corpse) throws InterruptedException
     {
+        notifyRiderLost(self);
         int result = super.OnDeath(self, killer, corpse);
         obj_id kept = getObjIdObjVar(self, PRESERVED);
         if (isOwnedAuxiliary(self, kept, ROLE_MOUNT))
         {
-            destroyObject(kept);
-            removeObjVar(self, PRESERVED);
+            cleanupOwnedMount(self, kept);
         }
         return result;
     }

@@ -2,5 +2,5 @@ weapon_id	command	combat_action	cooldown_group	cooldown_seconds	damage_profile	p
 s	s	s	s	f	s	s	s	f
 basilisk_laser	npcBasiliskLaser	npcBasiliskLaser	npc_basilisk_laser	2	energy_1200_per_volley	object/weapon/ranged/turret/shared_turret_energy.iff	weapon_2	150
 basilisk_laser	npcBasiliskLaser	npcBasiliskLaser	npc_basilisk_laser	2	energy_1200_per_volley	object/weapon/ranged/turret/shared_turret_energy.iff	weapon_3	150
-basilisk_missile	npcBasiliskMissile	npcBasiliskMissile	npc_basilisk_missile	8	blast_3000_per_volley	object/weapon/ranged/heavy/shared_heavy_rocket_launcher.iff	weapon_4	45
-basilisk_missile	npcBasiliskMissile	npcBasiliskMissile	npc_basilisk_missile	8	blast_3000_per_volley	object/weapon/ranged/heavy/shared_heavy_rocket_launcher.iff	weapon_5	45
+basilisk_missile	npcBasiliskMissile	npcBasiliskMissile	npc_basilisk_missile	8	blast_3000_per_volley	object/weapon/ranged/rifle/shared_quest_rifle_flame_thrower.iff	weapon_4	45
+basilisk_missile	npcBasiliskMissile	npcBasiliskMissile	npc_basilisk_missile	8	blast_3000_per_volley	object/weapon/ranged/rifle/shared_quest_rifle_flame_thrower.iff	weapon_5	45

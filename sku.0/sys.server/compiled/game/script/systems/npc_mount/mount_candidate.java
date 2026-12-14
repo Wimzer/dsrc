@@ -5,20 +5,105 @@ import script.library.*;
 
 public class mount_candidate extends auxiliary_support
 {
+    public static final String SELF_DESTRUCT_AT = "npcMountEncounter.selfDestructAt";
+    public static final String EXPLODING = "npcMountEncounter.exploding";
+    public static final String RIDER_LOST = "npcMountEncounter.riderLost";
+    public static final String SELF_DESTRUCT_TEXT = "Rider not detected, self-destruct authorized";
+    public static final String EXPLOSION = "clienteffect/combat_explosion_lair_large.cef";
     public mount_candidate()
     {
     }
 
     public int OnAttach(obj_id self) throws InterruptedException
     {
-        prepareCandidate(self);
-        return SCRIPT_CONTINUE;
+        return OnInitialize(self);
     }
 
     public int OnInitialize(obj_id self) throws InterruptedException
     {
+        if (hasObjVar(self, SELF_DESTRUCT_AT))
+        {
+            // Retain the calendar deadline with the object across reload;
+            // script variables and queued callbacks alone do not own cleanup.
+            if (isDead(self) || ai_lib.isIncapacitated(self))
+            {
+                finishBasiliskCleanup(self);
+            }
+            else
+            {
+                setInvulnerable(self, false);
+                pvpSetAttackableOverride(self, true);
+                messageTo(self, "basiliskSelfDestruct", null,
+                        Math.max(0, getIntObjVar(self, SELF_DESTRUCT_AT) - getCalendarTime()), true);
+            }
+            return SCRIPT_CONTINUE;
+        }
         prepareCandidate(self);
         return SCRIPT_CONTINUE;
+    }
+
+    public int basiliskSelfDestruct(obj_id self, dictionary params) throws InterruptedException
+    {
+        if (!exists(self) || !hasObjVar(self, SELF_DESTRUCT_AT)
+                || getCalendarTime() < getIntObjVar(self, SELF_DESTRUCT_AT))
+        {
+            return SCRIPT_CONTINUE; // Early/duplicate/stale messages cannot explode it.
+        }
+        if (isDead(self) || ai_lib.isIncapacitated(self) || hasObjVar(self, EXPLODING))
+        {
+            finishBasiliskCleanup(self);
+            return SCRIPT_CONTINUE;
+        }
+        // Stock gcw_vehicle_patrol.handleDestroyPatrol also leaves one second
+        // after its object explosion before destroying the effect's source.
+        setObjVar(self, EXPLODING, true);
+        setObjVar(self, SELF_DESTRUCT_AT, getCalendarTime() + 1);
+        try
+        {
+            chat.chat(self, SELF_DESTRUCT_TEXT);
+            playClientEffectObj(self, EXPLOSION, self, "");
+        }
+        finally
+        {
+            messageTo(self, "basiliskSelfDestruct", null, 1.0f, true);
+        }
+        return SCRIPT_CONTINUE;
+    }
+
+    public void finishBasiliskCleanup(obj_id self) throws InterruptedException
+    {
+        removeObjVar(self, SELF_DESTRUCT_AT);
+        removeObjVar(self, EXPLODING);
+        notifyOwner(self, "selfDestructCleanup");
+        obj_id site = getObjIdObjVar(self, "npcMountEncounter.owner");
+        if (isIdValid(site) && exists(site))
+        {
+            messageTo(site, "encounterMountLost", null, 0.0f, true);
+        }
+        if (exists(self))
+        {
+            destroyObject(self);
+        }
+    }
+
+    public int OnIncapacitated(obj_id self, obj_id killer) throws InterruptedException
+    {
+        if (hasObjVar(self, SELF_DESTRUCT_AT))
+        {
+            finishBasiliskCleanup(self);
+            return SCRIPT_CONTINUE;
+        }
+        return super.OnIncapacitated(self, killer);
+    }
+
+    public int OnDeath(obj_id self, obj_id killer, obj_id corpseId) throws InterruptedException
+    {
+        if (hasObjVar(self, SELF_DESTRUCT_AT))
+        {
+            finishBasiliskCleanup(self);
+            return SCRIPT_CONTINUE;
+        }
+        return super.OnDeath(self, killer, corpseId);
     }
 
     public void prepareCandidate(obj_id self) throws InterruptedException

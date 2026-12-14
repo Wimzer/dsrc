@@ -29,7 +29,15 @@ public class encounter_site extends script.base_script
         }
         else
         {
-            spawnEncounter(self, null);
+            if (hasObjVar(self, RIDER) && riderUnavailable(getObjIdObjVar(self, RIDER))
+                    && !hasObjVar(self, NEXT))
+            {
+                encounterRiderLost(self, null);
+            }
+            else
+            {
+                spawnEncounter(self, null);
+            }
         }
         return SCRIPT_CONTINUE;
     }
@@ -65,11 +73,16 @@ public class encounter_site extends script.base_script
             return SCRIPT_CONTINUE; // Disabled placeholder is not a world-origin spawn.
         }
         obj_id previous = getObjIdObjVar(self, RIDER);
-        if (isIdValid(previous) && exists(previous) && !isDead(previous))
+        if (!riderUnavailable(previous))
         {
             return SCRIPT_CONTINUE; // Also preserves a dismounted living rider/vehicle.
         }
         obj_id previousMount = getObjIdObjVar(self, MOUNT);
+        if (isIdValid(previousMount) && exists(previousMount) && hasObjVar(previousMount, mount_candidate.SELF_DESTRUCT_AT))
+        {
+            messageTo(previousMount, "basiliskSelfDestruct", null, 0.0f, true);
+            return SCRIPT_CONTINUE;
+        }
         if (isIdValid(previous) && !exists(previous) && isIdValid(previousMount) && exists(previousMount))
         {
             // Missing is not proof of death. Keep the old vehicle rather than
@@ -123,7 +136,7 @@ public class encounter_site extends script.base_script
     public int encounterRiderLost(obj_id self, dictionary params) throws InterruptedException
     {
         obj_id rider = getObjIdObjVar(self, RIDER);
-        if (isIdValid(rider) && exists(rider) && !isDead(rider))
+        if (!riderUnavailable(rider))
         {
             return SCRIPT_CONTINUE; // A stale callback cannot retire the next rider.
         }
@@ -139,7 +152,13 @@ public class encounter_site extends script.base_script
 
     public int encounterMountLost(obj_id self, dictionary params) throws InterruptedException
     {
-        return SCRIPT_CONTINUE; // Rider adapter handles loss; never spawn a second pair.
+        return encounterRiderLost(self, params); // Safe if mount cleanup reaches the site before rider notification.
+    }
+
+    public boolean riderUnavailable(obj_id rider) throws InterruptedException
+    {
+        return !isIdValid(rider) || !exists(rider) || isDead(rider)
+                || hasObjVar(rider, mount_candidate.RIDER_LOST);
     }
 
     public int spawnNpcs(obj_id self, dictionary params) throws InterruptedException
