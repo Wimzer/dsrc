@@ -17,6 +17,9 @@ public class transport_site extends script.base_script
     public static final String STOPS = "datatables/npc_mount/transport_stops.iff";
     public static final int MIN_OCCUPANTS = 5;
     public static final int LOG_LIMIT = 128;
+    public static final float BOARD_RANGE = 10.0f;
+    public static final float BOARD_APPROACH_RADIUS = 6.0f;
+    public static final int BOARD_STALL_SECONDS = 5;
 
     public int OnAttach(obj_id self) throws InterruptedException
     {
@@ -154,8 +157,11 @@ public class transport_site extends script.base_script
         {
             // Stock row levels/equipment/faction, not an encounter-wide override.
             location ground = new location(at);
-            ground.x += seat < 4 ? -6.0f : 6.0f;
-            ground.z += (seat % 4 - 1.5f) * 3.0f;
+            if (seat != 0)
+            {
+                ground.x += seat < 4 ? -BOARD_APPROACH_RADIUS : BOARD_APPROACH_RADIUS;
+                ground.z += (seat % 4 - 1.5f) * 3.0f;
+            }
             actors[seat] = create.object(seat == 0
                     ? dataTableGetString(encounter_site.TABLE, r, "rider_creature") : "stormtrooper", ground);
             setObjVar(self, ACTORS, actors); // Publish partial allocation for cleanup.
@@ -166,6 +172,12 @@ public class transport_site extends script.base_script
             }
             bind(self, actors[seat]);
             setObjVar(actors[seat], K + "seat", seat);
+            if (seat == 0)
+            {
+                // Native transfers the driver's transform onto the vehicle.
+                // Start at its centre/facing, not the old west-bank foot slot.
+                setYaw(actors[seat], dataTableGetFloat(encounter_site.TABLE, r, "yaw"));
+            }
             attachScript(actors[seat], "systems.npc_mount.transport_member");
         }
         obj_id inventory = utils.getInventoryContainer(actors[0]);
@@ -363,13 +375,9 @@ public class transport_site extends script.base_script
                 retire(self, "foreignMount");
                 return;
             }
-            if (getDistance(actor, getLocation(mount)) > 10.0f)
+            if (getDistance(actor, getLocation(mount)) > BOARD_RANGE)
             {
-                location beside = getLocation(mount);
-                beside.x -= 6.0f;
-                boardRejected(self, actor, mount, seat, "range", "not_tested", "not_attempted",
-                        "not_tested", "path_target=" + beside);
-                pathTo(actor, beside);
+                approachBoarding(self, actor, mount, seat);
                 return; // Walk back, do not teleport the squad to its seats.
             }
             stop(actor);
@@ -411,6 +419,83 @@ public class transport_site extends script.base_script
         {
             depart(self, "reboard".equals(getStringObjVar(self, STAGE)));
         }
+    }
+
+    public location boardingApproach(location centre, location actor, boolean alternate) throws InterruptedException
+    {
+        // A six-metre ring clears this hull's 8.8m x 3.7m bounding rectangle,
+        // stays inside the ten-metre boarding gate, and approaches the near side.
+        double angle = Math.atan2(actor.z - centre.z, actor.x - centre.x);
+        if (alternate)
+        {
+            angle += Math.toRadians(30.0);
+        }
+        location point = new location(centre);
+        point.x += (float)Math.cos(angle) * BOARD_APPROACH_RADIUS;
+        point.z += (float)Math.sin(angle) * BOARD_APPROACH_RADIUS;
+        return point;
+    }
+
+    public void approachBoarding(obj_id self, obj_id actor, obj_id mount, int seat) throws InterruptedException
+    {
+        String key = K + "boardApproach." + seat;
+        String phase = getIntObjVar(self, K + "generation") + ":" + getStringObjVar(self, STAGE)
+                + ":" + getIntObjVar(self, K + "deadline");
+        location at = getLocation(actor);
+        location centre = getLocation(mount);
+        float mx = centre.x - utils.getFloatScriptVar(self, key + ".mx");
+        float mz = centre.z - utils.getFloatScriptVar(self, key + ".mz");
+        if (!phase.equals(utils.getStringScriptVar(self, key)) || mx * mx + mz * mz >= 0.25f)
+        {
+            utils.setScriptVar(self, key, phase);
+            utils.setScriptVar(self, key + ".mx", centre.x);
+            utils.setScriptVar(self, key + ".mz", centre.z);
+            utils.setScriptVar(self, key + ".x", at.x);
+            utils.setScriptVar(self, key + ".z", at.z);
+            utils.setScriptVar(self, key + ".since", getCalendarTime());
+            utils.setScriptVar(self, key + ".attempts", 0);
+            utils.setScriptVar(self, key + ".fallback", 0);
+            location point = boardingApproach(centre, at, false);
+            utils.setScriptVar(self, key + ".tx", point.x);
+            utils.setScriptVar(self, key + ".tz", point.z);
+        }
+        int attempts = utils.getIntScriptVar(self, key + ".attempts") + 1;
+        float dx = at.x - utils.getFloatScriptVar(self, key + ".x");
+        float dz = at.z - utils.getFloatScriptVar(self, key + ".z");
+        if (dx * dx + dz * dz >= 0.25f)
+        {
+            // Measure movement, not just decreasing range: walking around an
+            // obstacle can temporarily take the trooper farther from the hull.
+            utils.setScriptVar(self, key + ".x", at.x);
+            utils.setScriptVar(self, key + ".z", at.z);
+            utils.setScriptVar(self, key + ".since", getCalendarTime());
+            attempts = 0;
+        }
+        utils.setScriptVar(self, key + ".attempts", attempts);
+        if (attempts >= 5 && getCalendarTime() - utils.getIntScriptVar(self, key + ".since") >= BOARD_STALL_SECONDS)
+        {
+            if (utils.getIntScriptVar(self, key + ".fallback") != 0)
+            {
+                boardRejected(self, actor, mount, seat, "approach_no_progress", "not_tested",
+                        "not_attempted", "not_tested", "attempts=" + attempts);
+                retire(self, "boardingNoProgress");
+                return;
+            }
+            location point = boardingApproach(centre, at, true);
+            utils.setScriptVar(self, key + ".tx", point.x);
+            utils.setScriptVar(self, key + ".tz", point.z);
+            utils.setScriptVar(self, key + ".fallback", 1);
+            utils.setScriptVar(self, key + ".since", getCalendarTime());
+            utils.setScriptVar(self, key + ".attempts", 0);
+            diagnostic(self, "BoardFallback", "actor=" + actor + " seat=" + seat
+                    + " reason=no_progress attempts=" + attempts + " path_target=" + point);
+        }
+        location beside = new location(centre);
+        beside.x = utils.getFloatScriptVar(self, key + ".tx");
+        beside.z = utils.getFloatScriptVar(self, key + ".tz");
+        boardRejected(self, actor, mount, seat, "range", "not_tested", "not_attempted",
+                "not_tested", "path_target=" + beside + " fallback=" + utils.getIntScriptVar(self, key + ".fallback"));
+        pathTo(actor, beside); // Cache target until mount movement/fallback, not every actor step.
     }
 
     public void boardRejected(obj_id self, obj_id actor, obj_id mount, int seat, String reason,
