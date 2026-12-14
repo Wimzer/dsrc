@@ -340,12 +340,26 @@ public class transport_site extends script.base_script
         for (int seat = 0; seat < actors.length; seat++)
         {
             obj_id actor = actors[seat];
-            if (!living(actor) || getMountId(actor) == mount)
+            if (!living(actor))
             {
+                String reason = !isIdValid(actor) || !exists(actor) ? "missing_actor"
+                        : isDead(actor) ? "dead_actor" : "actor_unavailable";
+                boardRejected(self, actor, mount, seat, reason, "not_tested", "not_attempted", "not_tested", "");
+                continue;
+            }
+            if (getMountId(actor) == mount)
+            {
+                if (!mounted_sandtrooper.isValidMountedContainment(actor, mount))
+                {
+                    boardRejected(self, actor, mount, seat, "containment", "not_tested",
+                            "not_attempted", "false", "");
+                }
                 continue;
             }
             if (isIdValid(getMountId(actor)))
             {
+                boardRejected(self, actor, mount, seat, "foreign_mount", "not_tested",
+                        "not_attempted", "not_tested", "");
                 retire(self, "foreignMount");
                 return;
             }
@@ -353,27 +367,82 @@ public class transport_site extends script.base_script
             {
                 location beside = getLocation(mount);
                 beside.x -= 6.0f;
+                boardRejected(self, actor, mount, seat, "range", "not_tested", "not_attempted",
+                        "not_tested", "path_target=" + beside);
                 pathTo(actor, beside);
                 return; // Walk back, do not teleport the squad to its seats.
             }
             stop(actor);
             queueClear(actor);
-            boolean accepted;
+            boolean accepted = false;
+            boolean room = false;
+            boolean scope = false;
             utils.setScriptVar(actor, K + "transfer", mount);
             try
             {
-                accepted = doesMountHaveRoom(mount) && mountCreature(actor, mount);
+                scope = mounted_sandtrooper.validTransportSeat(actor, mount, true);
+                room = doesMountHaveRoom(mount);
+                accepted = room && mountCreature(actor, mount);
+            }
+            catch (RuntimeException ex)
+            {
+                boardRejected(self, actor, mount, seat, "native_exception", "" + room,
+                        "exception", "" + scope, "exception=" + ex.toString());
+                throw ex; // Preserve failure semantics; never publish a ready seat.
             }
             finally
             {
                 utils.removeScriptVar(actor, K + "transfer");
             }
-            diagnostic(self, "Board", "actor=" + actor + " seat=" + seat + " accepted=" + accepted);
+            if (accepted)
+            {
+                utils.removeScriptVar(self, K + "boardReject." + seat);
+                diagnostic(self, "Board", "actor=" + actor + " seat=" + seat + " accepted=true"
+                        + " room_result=" + room + " native_result=true scope_valid=" + scope);
+            }
+            else
+            {
+                boardRejected(self, actor, mount, seat, room ? "mount_creature_false" : "no_native_room",
+                        "" + room, room ? "false" : "not_attempted", "" + scope, "");
+            }
             return; // Next seat on a later frame, driver first.
         }
         if (allAboard(self))
         {
             depart(self, "reboard".equals(getStringObjVar(self, STAGE)));
+        }
+    }
+
+    public void boardRejected(obj_id self, obj_id actor, obj_id mount, int seat, String reason,
+            String room, String nativeResult, String scope, String detail) throws InterruptedException
+    {
+        try
+        {
+            String key = K + "boardReject." + seat;
+            String signature = getIntObjVar(self, K + "generation") + ":" + getStringObjVar(self, STAGE) + ":" + reason;
+            if (signature.equals(utils.getStringScriptVar(self, key))
+                    && getCalendarTime() - utils.getIntScriptVar(self, key + ".at") < 5)
+            {
+                return; // Keep the existing 128-record budget useful over the wait.
+            }
+            utils.setScriptVar(self, key, signature);
+            utils.setScriptVar(self, key + ".at", getCalendarTime());
+            boolean present = isIdValid(actor) && exists(actor);
+            boolean mountPresent = isIdValid(mount) && exists(mount);
+            diagnostic(self, "BoardRejected", "actor=" + actor + " seat=" + seat + " accepted=false reason=" + reason
+                    + " room_result=" + room + " native_result=" + nativeResult + " scope_valid=" + scope
+                    + " actor_exists=" + present + " mount_exists=" + mountPresent
+                    + " distance=" + (present && mountPresent ? getDistance(actor, getLocation(mount)) : -1.0f)
+                    + " actor_location=" + (present ? getLocation(actor) : null)
+                    + " mount_location=" + (mountPresent ? getLocation(mount) : null)
+                    + " actual_mount=" + (present ? getMountId(actor) : null)
+                    + " primary_rider=" + (mountPresent ? getRiderId(mount) : null)
+                    + " movement_state=" + (present ? aiGetMovementState(actor) : -1)
+                    + " " + detail);
+        }
+        catch (Exception ignored)
+        {
+            // Do not turn diagnostic failure into a new boarding failure.
         }
     }
 
