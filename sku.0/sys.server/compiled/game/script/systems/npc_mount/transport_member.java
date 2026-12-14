@@ -12,6 +12,7 @@ public class transport_member extends script.ai.creature_combat
             detachScript(self, "ai.creature_combat");
         }
         ai_lib.setDefaultCalmBehavior(self, ai_lib.BEHAVIOR_SENTINEL);
+        transport_site.applyDeploymentHome(self);
         return SCRIPT_CONTINUE;
     }
 
@@ -40,8 +41,15 @@ public class transport_member extends script.ai.creature_combat
 
     public int OnEnteredCombat(obj_id self) throws InterruptedException
     {
+        transport_site.applyDeploymentHome(self);
         attacked(self, getHateTarget(self));
         return super.OnEnteredCombat(self);
+    }
+
+    public int OnExitedCombat(obj_id self) throws InterruptedException
+    {
+        transport_site.applyDeploymentHome(self);
+        return super.OnExitedCombat(self);
     }
 
     public int OnDefenderCombatAction(obj_id self, obj_id attacker, obj_id weapon, int result) throws InterruptedException

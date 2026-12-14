@@ -20,6 +20,8 @@ public class transport_site extends script.base_script
     public static final float BOARD_RANGE = 10.0f;
     public static final float BOARD_APPROACH_RADIUS = 6.0f;
     public static final int BOARD_STALL_SECONDS = 5;
+    public static final String EXIT_HOME = K + "exitHome";
+    public static final String SAVED_HOME = K + "savedHome";
 
     public int OnAttach(obj_id self) throws InterruptedException
     {
@@ -323,7 +325,15 @@ public class transport_site extends script.base_script
     public void beginBoard(obj_id self, boolean again) throws InterruptedException
     {
         setObjVar(self, STAGE, again ? "reboard" : "board");
-        setObjVar(self, K + "deadline", getCalendarTime() + 45);
+        setObjVar(self, K + "boardEpoch", getIntObjVar(self, K + "boardEpoch") + 1);
+        if (again)
+        {
+            removeObjVar(self, K + "deadline"); // Reboard is bounded by actual per-actor stalls, not travel time.
+        }
+        else
+        {
+            setObjVar(self, K + "deadline", getCalendarTime() + 45);
+        }
         diagnostic(self, again ? "Reboard" : "BoardStart", "");
     }
 
@@ -349,6 +359,25 @@ public class transport_site extends script.base_script
     {
         obj_id mount = getObjIdObjVar(self, MOUNT);
         obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        boolean reboard = "reboard".equals(getStringObjVar(self, STAGE));
+        if (reboard)
+        {
+            // Everyone walks concurrently, including passengers while the
+            // driver is still approaching. No failed/slow slot blocks the rest.
+            for (int seat = 0; seat < actors.length; seat++)
+            {
+                obj_id actor = actors[seat];
+                if (living(actor) && !isIdValid(getMountId(actor))
+                        && getDistance(actor, getLocation(mount)) > BOARD_RANGE)
+                {
+                    approachBoarding(self, actor, mount, seat);
+                    if (!hasObjVar(self, ACTORS))
+                    {
+                        return; // A true stall retired the owned group.
+                    }
+                }
+            }
+        }
         for (int seat = 0; seat < actors.length; seat++)
         {
             obj_id actor = actors[seat];
@@ -365,6 +394,14 @@ public class transport_site extends script.base_script
                 {
                     boardRejected(self, actor, mount, seat, "containment", "not_tested",
                             "not_attempted", "false", "");
+                    if (reboard && reboardNativeStalled(self, seat))
+                    {
+                        return;
+                    }
+                }
+                if (reboard && seat == 0)
+                {
+                    stop(actor); // Reserve native primary slot without departing early.
                 }
                 continue;
             }
@@ -377,8 +414,16 @@ public class transport_site extends script.base_script
             }
             if (getDistance(actor, getLocation(mount)) > BOARD_RANGE)
             {
+                if (reboard)
+                {
+                    continue; // Walk already submitted above; consider every other ready occupant.
+                }
                 approachBoarding(self, actor, mount, seat);
-                return; // Walk back, do not teleport the squad to its seats.
+                return;
+            }
+            if (seat > 0 && getRiderId(mount) != actors[0])
+            {
+                continue; // Native first-free slot is the driver; never put a passenger there.
             }
             stop(actor);
             queueClear(actor);
@@ -404,6 +449,8 @@ public class transport_site extends script.base_script
             }
             if (accepted)
             {
+                restoreDeploymentHome(actor);
+                utils.removeScriptVar(self, K + "boardNative." + seat);
                 utils.removeScriptVar(self, K + "boardReject." + seat);
                 diagnostic(self, "Board", "actor=" + actor + " seat=" + seat + " accepted=true"
                         + " room_result=" + room + " native_result=true scope_valid=" + scope);
@@ -412,13 +459,38 @@ public class transport_site extends script.base_script
             {
                 boardRejected(self, actor, mount, seat, room ? "mount_creature_false" : "no_native_room",
                         "" + room, room ? "false" : "not_attempted", "" + scope, "");
+                if (reboard && reboardNativeStalled(self, seat))
+                {
+                    return;
+                }
             }
-            return; // Next seat on a later frame, driver first.
+            if (!reboard)
+            {
+                return; // Preserve staged initial spawn boarding.
+            }
         }
         if (allAboard(self))
         {
             depart(self, "reboard".equals(getStringObjVar(self, STAGE)));
         }
+    }
+
+    public boolean reboardNativeStalled(obj_id self, int seat) throws InterruptedException
+    {
+        String key = K + "boardNative." + seat;
+        int epoch = getIntObjVar(self, K + "boardEpoch");
+        if (!utils.hasScriptVar(self, key) || utils.getIntScriptVar(self, key) != epoch)
+        {
+            utils.setScriptVar(self, key, epoch);
+            utils.setScriptVar(self, key + ".since", getCalendarTime());
+        }
+        if (getCalendarTime() - utils.getIntScriptVar(self, key + ".since") < BOARD_STALL_SECONDS)
+        {
+            return false;
+        }
+        diagnostic(self, "BoardStall", "seat=" + seat + " reason=native_board_no_progress");
+        retire(self, "boardingNoProgress");
+        return true;
     }
 
     public location boardingApproach(location centre, location actor, boolean alternate) throws InterruptedException
@@ -440,7 +512,7 @@ public class transport_site extends script.base_script
     {
         String key = K + "boardApproach." + seat;
         String phase = getIntObjVar(self, K + "generation") + ":" + getStringObjVar(self, STAGE)
-                + ":" + getIntObjVar(self, K + "deadline");
+                + ":" + getIntObjVar(self, K + "boardEpoch");
         location at = getLocation(actor);
         location centre = getLocation(mount);
         float mx = centre.x - utils.getFloatScriptVar(self, key + ".mx");
@@ -681,11 +753,61 @@ public class transport_site extends script.base_script
             }
             if (living(actor))
             {
-                setLocation(actor, exitPoint(self, seat));
+                if (!setLocation(actor, exitPoint(self, seat)))
+                {
+                    return; // Record home only after actual, successful placement.
+                }
+                rememberDeploymentHome(actor, getLocation(actor));
             }
             diagnostic(self, "Exit", "actor=" + actor + " seat=" + seat + " position=" + getLocation(actor));
         }
         setObjVar(self, K + "exit", step + 1);
+    }
+
+    public static void rememberDeploymentHome(obj_id actor, location exit) throws InterruptedException
+    {
+        if (!hasObjVar(actor, SAVED_HOME))
+        {
+            setObjVar(actor, SAVED_HOME, aiGetHomeLocation(actor));
+            setObjVar(actor, K + "hadForceNoMovement", hasObjVar(actor, "forceNoMovement"));
+            if (hasObjVar(actor, "forceNoMovement"))
+            {
+                setObjVar(actor, K + "savedForceNoMovement", getIntObjVar(actor, "forceNoMovement"));
+            }
+        }
+        setObjVar(actor, EXIT_HOME, exit);
+        applyDeploymentHome(actor);
+    }
+
+    public static void applyDeploymentHome(obj_id actor) throws InterruptedException
+    {
+        if (hasObjVar(actor, EXIT_HOME) && !isIdValid(getMountId(actor)))
+        {
+            aiSetHomeLocation(actor, getLocationObjVar(actor, EXIT_HOME));
+            // Stock creature_combat selects cleanupForTether + pathTo(home),
+            // instead of native aiTether's pre-deploy combat-start anchor.
+            setObjVar(actor, "forceNoMovement", 1);
+        }
+    }
+
+    public static void restoreDeploymentHome(obj_id actor) throws InterruptedException
+    {
+        if (hasObjVar(actor, SAVED_HOME))
+        {
+            aiSetHomeLocation(actor, getLocationObjVar(actor, SAVED_HOME));
+            if (getBooleanObjVar(actor, K + "hadForceNoMovement"))
+            {
+                setObjVar(actor, "forceNoMovement", getIntObjVar(actor, K + "savedForceNoMovement"));
+            }
+            else
+            {
+                removeObjVar(actor, "forceNoMovement");
+            }
+        }
+        removeObjVar(actor, EXIT_HOME);
+        removeObjVar(actor, SAVED_HOME);
+        removeObjVar(actor, K + "hadForceNoMovement");
+        removeObjVar(actor, K + "savedForceNoMovement");
     }
 
     public boolean unobserved(obj_id self) throws InterruptedException
@@ -775,7 +897,7 @@ public class transport_site extends script.base_script
         }
         if ("board".equals(stage) || "reboard".equals(stage))
         {
-            if (getCalendarTime() >= getIntObjVar(self, K + "deadline"))
+            if ("board".equals(stage) && getCalendarTime() >= getIntObjVar(self, K + "deadline"))
             {
                 retire(self, "boardingTimeout");
             }
