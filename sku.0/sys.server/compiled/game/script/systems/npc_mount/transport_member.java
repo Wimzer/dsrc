@@ -1,6 +1,8 @@
 package script.systems.npc_mount;
 
 import script.*;
+import script.combat_engine.combat_data;
+import script.combat_engine.weapon_data;
 import script.library.*;
 
 public class transport_member extends script.ai.creature_combat
@@ -165,24 +167,65 @@ public class transport_member extends script.ai.creature_combat
 
     public boolean canFireSeated(obj_id self, obj_id target) throws InterruptedException
     {
-        if (!transport_site.seatedStayAboard(self))
+        if (!isIdValid(seatedCombatDriver(self)))
         {
             return canFirePistol(self, target); // Retain parked deploy-mode driver.
         }
         return seatedFireRefusal(self, target) == null;
     }
 
-    public float getCombatDistance(obj_id attacker, obj_id target) throws InterruptedException
+    public obj_id seatedCombatDriver(obj_id actor) throws InterruptedException
     {
-        if (!transport_site.seatedStayAboard(attacker))
+        if (!transport_site.seatedStayAboard(actor))
         {
-            return super.getCombatDistance(attacker, target);
+            return null;
         }
-        // Slotted containment is not a server transform attachment. Only the
-        // driver moves; passengers can retain their boarding-world positions.
-        // Use the validated vehicle centre, not a client-only seat hardpoint.
-        float distance = getDistance(getWorldLocation(getMountId(attacker)), getWorldLocation(target));
-        return distance < 0.0f ? Float.MAX_VALUE : distance;
+        obj_id mount = getMountId(actor);
+        obj_id driver = getRiderId(mount);
+        return transport_site.living(driver) && transport_site.validTransportSeat(driver, mount, false) ? driver : null;
+    }
+
+    public float seatedCombatDistance(obj_id actor, obj_id target) throws InterruptedException
+    {
+        obj_id driver = seatedCombatDriver(actor);
+        return getDistance(isIdValid(driver) ? driver : actor, target);
+    }
+
+    public boolean isInAttackRange(obj_id attacker, obj_id target, combat_data actionData, weapon_data weaponData, boolean verbose) throws InterruptedException
+    {
+        obj_id driver = seatedCombatDriver(attacker);
+        if (!isIdValid(driver) || driver == attacker)
+        {
+            return super.isInAttackRange(attacker, target, actionData, weaponData, verbose);
+        }
+        // Stock damage precheck is an inherited instance call on this adapter.
+        // Keep stock range policy and the passenger's modifiers/weapon data;
+        // only the distance origin changes. NPC rejection needs no player spam.
+        float dist = getDistance(driver, target);
+        if (dist < 0.0f || (dist > combat_engine.getMaxCombatRange() && actionData.ignore_distance == 0))
+        {
+            return false;
+        }
+        float adjustMax = 0.0f;
+        if (actionData.overloadWeaponType == WEAPON_TYPE_THROWN)
+        {
+            weaponData.maxRange = cybernetic.getThrowRangeMod(attacker, weaponData.maxRange);
+        }
+        else if (combat.getWeaponCategory(weaponData.weaponType) == combat.RANGED_WEAPON)
+        {
+            weaponData.maxRange = cybernetic.getRangedRangeMod(attacker, weaponData.maxRange);
+        }
+        else
+        {
+            adjustMax = 6.0f;
+        }
+        weaponData.maxRange += getSkillStatisticModifier(attacker, "expertise_range_bonus_" + weaponData.weaponType);
+        if (actionData.maxRange > 0)
+        {
+            weaponData.maxRange = actionData.maxRange;
+        }
+        weaponData.maxRange += getSkillStatisticModifier(attacker, "expertise_range_line_" + actionData.specialLine);
+        return actionData.ignore_distance != 0 || dist <= weaponData.maxRange + adjustMax;
     }
 
     public String seatedFireRefusal(obj_id self, obj_id target) throws InterruptedException
@@ -219,11 +262,12 @@ public class transport_member extends script.ai.creature_combat
             return "action_" + action;
         }
         range_info range = aiGetWeaponRangeInfo(weapon);
-        if (getCombatDistance(self, target) >= range.maxRange)
+        float distance = seatedCombatDistance(self, target);
+        if (distance < 0.0f || distance >= range.maxRange)
         {
             return "range";
         }
-        return canSee(getMountId(self), target) ? null : "los";
+        return canSee(seatedCombatDriver(self), target) ? null : "los";
     }
 
     public int transportCombatDiagnostic(obj_id self, dictionary params) throws InterruptedException
@@ -247,7 +291,7 @@ public class transport_member extends script.ai.creature_combat
                 hasHate = hasHate || hated == target;
             }
         }
-        boolean seated = transport_site.seatedStayAboard(self);
+        boolean seated = isIdValid(seatedCombatDriver(self));
         String refusal = seated ? seatedFireRefusal(self, target) : "notSeated";
         obj_id weapon = getCurrentWeapon(self);
         transport_site.diagnostic(site, "CrewCombat", "actor=" + self
@@ -260,8 +304,8 @@ public class transport_member extends script.ai.creature_combat
                 + " attackReached=" + utils.getIntScriptVar(self, transport_site.K + "attackReached")
                 + " shotDispatch=" + utils.getStringScriptVar(self, transport_site.K + "shotDispatch")
                 + " fireRefusal=" + (refusal == null ? "none" : refusal)
-                + " distance=" + getCombatDistance(self, target)
-                + " positionSource=" + (seated ? "vehicle_world" : "rider_object")
+                + " distance=" + seatedCombatDistance(self, target)
+                + " positionSource=" + (seated ? "driver" : "rider_object")
                 + " weaponMaxRange=" + (isIdValid(weapon) && exists(weapon) ? aiGetWeaponRangeInfo(weapon).maxRange : -1.0f)
                 + " cooldown=" + getCooldownTimeLeft(self, getStringCrc("defaultattack"))
                 + " nextShot=" + utils.getFloatScriptVar(self, transport_site.K + "nextShot"));
