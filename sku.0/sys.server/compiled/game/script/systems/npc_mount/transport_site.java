@@ -17,6 +17,8 @@ public class transport_site extends script.base_script
     public static final String STOPS = "datatables/npc_mount/transport_stops.iff";
     public static final String PROFILES = "datatables/npc_mount/transport_profiles.iff";
     public static final String EXITS = "datatables/npc_mount/transport_exits.iff";
+    public static final String SADDLE_NAMES = "datatables/mount/logical_saddle_name_map.iff";
+    public static final String SADDLES = "datatables/mount/saddle_appearance_map.iff";
     public static final String WRECK = K + "wreck";
     public static final int MIN_OCCUPANTS = 5;
     public static final int LOG_LIMIT = 128;
@@ -39,6 +41,11 @@ public class transport_site extends script.base_script
     {
         // Persistent serial invalidates every earlier message chain on reload.
         setObjVar(self, K + "serial", getIntObjVar(self, K + "serial") + 1);
+        if (row(self) < 0)
+        {
+            cleanupTransport(self); // Removed data has no encounter or timer to resume.
+            return SCRIPT_CONTINUE;
+        }
         if (hasObjVar(self, ACTORS))
         {
             refreshLinks(self);
@@ -78,7 +85,7 @@ public class transport_site extends script.base_script
         }
         finally
         {
-            if (exists(self))
+            if (exists(self) && row(self) >= 0)
             {
                 schedule(self);
             }
@@ -95,8 +102,7 @@ public class transport_site extends script.base_script
         for (int r = 0; r < dataTableGetNumRows(encounter_site.TABLE); r++)
         {
             if (self.toString().equals(dataTableGetString(encounter_site.TABLE, r, "spawner"))
-                    && "transport".equals(dataTableGetString(encounter_site.TABLE, r, "kind"))
-                    && dataTableGetInt(encounter_site.TABLE, r, "enabled") == 1)
+                    && "transport".equals(dataTableGetString(encounter_site.TABLE, r, "kind")))
             {
                 return r;
             }
@@ -175,25 +181,62 @@ public class transport_site extends script.base_script
         return -1;
     }
 
+    public int saddleCapacity(obj_id mount) throws InterruptedException
+    {
+        // Resolve the same shared-template appearance and two tables used by
+        // SharedSaddleManager. Do this before any native rider-array operation.
+        String appearance = getAppearance(mount);
+        if (appearance == null || !dataTableOpen(SADDLE_NAMES) || !dataTableOpen(SADDLES))
+        {
+            return -1;
+        }
+        String saddle = null;
+        for (int r = 0; r < dataTableGetNumRows(SADDLE_NAMES); r++)
+        {
+            if (appearance.equals(dataTableGetString(SADDLE_NAMES, r, "sat_name")))
+            {
+                saddle = dataTableGetString(SADDLE_NAMES, r, "logical_saddle_name");
+                break;
+            }
+        }
+        for (int r = 0; saddle != null && r < dataTableGetNumRows(SADDLES); r++)
+        {
+            if (saddle.equals(dataTableGetString(SADDLES, r, "logical_saddle_name")))
+            {
+                return dataTableGetInt(SADDLES, r, "saddle_capacity");
+            }
+        }
+        return -1;
+    }
+
     public boolean spawnTransport(obj_id self) throws InterruptedException
     {
         int r = row(self);
-        if (r < 0 || !"naboo".equals(getLocation(self).area) || isIdValid(getLocation(self).cell))
+        if (r < 0 || !dataTableGetString(encounter_site.TABLE, r, "planet").equals(getLocation(self).area)
+                || isIdValid(getLocation(self).cell))
         {
             return false;
         }
         location at = new location(dataTableGetFloat(encounter_site.TABLE, r, "x"),
                 dataTableGetFloat(encounter_site.TABLE, r, "y"),
-                dataTableGetFloat(encounter_site.TABLE, r, "z"), "naboo");
+                dataTableGetFloat(encounter_site.TABLE, r, "z"), getLocation(self).area);
         setObjVar(self, K + "vehicleTemplate", dataTableGetString(encounter_site.TABLE, r, "mount_template"));
-        // A disabled/unfinished layout must not become a live encounter merely
-        // because someone flips enabled before route/placement approval.
+        // Presence of complete data defines the encounter; no transport switch.
         if (profile(self) < 0 || profileFloat(self, "footprint_width") <= 0
                 || profileFloat(self, "footprint_length") <= 0
                 || profileFloat(self, "approach_radius") <= 0 || profileFloat(self, "approach_radius") > BOARD_RANGE
                 || profileFloat(self, "wreck_radius") <= 0
-                || !dataTableOpen(ROUTES) || dataTableGetNumRows(ROUTES) < 3
-                || !dataTableOpen(STOPS) || dataTableGetNumRows(STOPS) < 1)
+                || route(self).length < 3 || !dataTableOpen(STOPS))
+        {
+            return false;
+        }
+        String routeName = dataTableGetString(encounter_site.TABLE, r, "route");
+        boolean hasStop = false;
+        for (int s = 0; s < dataTableGetNumRows(STOPS); s++)
+        {
+            hasStop = hasStop || routeName.equals(dataTableGetString(STOPS, s, "route"));
+        }
+        if (!hasStop)
         {
             return false;
         }
@@ -204,16 +247,26 @@ public class transport_site extends script.base_script
                 return false;
             }
         }
+        obj_id mount = createObject(dataTableGetString(encounter_site.TABLE, r, "mount_template"), at);
+        if (!isIdValid(mount))
+        {
+            diagnostic(self, "SpawnRejected", "reason=vehicle_spawn");
+            return false;
+        }
+        int capacity = saddleCapacity(mount);
+        if (capacity != 8)
+        {
+            diagnostic(self, "SpawnRejected", "reason=saddle_capacity capacity=" + capacity
+                    + " required=8 maximum=8 template=" + getTemplateName(mount));
+            destroyObject(mount); // Never bind a crew or invoke mount conversion.
+            setObjVar(self, NEXT, getCalendarTime() + Math.max(1,
+                    dataTableGetInt(encounter_site.TABLE, r, "respawn_seconds")));
+            return false;
+        }
         setObjVar(self, K + "generation", getIntObjVar(self, K + "generation") + 1);
         obj_id[] actors = new obj_id[8];
         setObjVar(self, ACTORS, actors);
         setObjVar(self, STAGE, "board");
-        obj_id mount = createObject(dataTableGetString(encounter_site.TABLE, r, "mount_template"), at);
-        if (!isIdValid(mount))
-        {
-            retire(self, "vehicleSpawn");
-            return false;
-        }
         bind(self, mount);
         setObjVar(self, MOUNT, mount);
         setYaw(mount, dataTableGetFloat(encounter_site.TABLE, r, "yaw"));
@@ -666,15 +719,37 @@ public class transport_site extends script.base_script
 
     public location[] route(obj_id self) throws InterruptedException
     {
-        dataTableOpen(ROUTES);
-        int n = dataTableGetNumRows(ROUTES);
-        location[] result = new location[n];
         int r = row(self);
+        if (r < 0 || !dataTableOpen(ROUTES))
+        {
+            return new location[0];
+        }
+        String routeName = dataTableGetString(encounter_site.TABLE, r, "route");
+        if (routeName == null || routeName.length() == 0)
+        {
+            return new location[0];
+        }
+        int n = dataTableGetNumRows(ROUTES);
+        int count = 0;
         for (int i = 0; i < n; i++)
         {
-            result[i] = new location(dataTableGetFloat(encounter_site.TABLE, r, "x")
+            if (routeName.equals(dataTableGetString(ROUTES, i, "route")))
+            {
+                count++;
+            }
+        }
+        location[] result = new location[count];
+        int index = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (!routeName.equals(dataTableGetString(ROUTES, i, "route")))
+            {
+                continue;
+            }
+            result[index++] = new location(dataTableGetFloat(encounter_site.TABLE, r, "x")
                     + dataTableGetFloat(ROUTES, i, "x"), dataTableGetFloat(encounter_site.TABLE, r, "y"),
-                    dataTableGetFloat(encounter_site.TABLE, r, "z") + dataTableGetFloat(ROUTES, i, "z"), "naboo");
+                    dataTableGetFloat(encounter_site.TABLE, r, "z") + dataTableGetFloat(ROUTES, i, "z"),
+                    dataTableGetString(encounter_site.TABLE, r, "planet"));
         }
         return result;
     }
@@ -717,9 +792,14 @@ public class transport_site extends script.base_script
         location here = exists(mount) ? getLocation(mount) : getLocation(self);
         int nearest = -1;
         float distance = 20.0f;
+        String routeName = dataTableGetString(encounter_site.TABLE, row(self), "route");
         dataTableOpen(STOPS);
         for (int i = 0; i < dataTableGetNumRows(STOPS); i++)
         {
+            if (!routeName.equals(dataTableGetString(STOPS, i, "route")))
+            {
+                continue;
+            }
             location point = new location(dataTableGetFloat(STOPS, i, "x"), dataTableGetFloat(STOPS, i, "y"),
                     dataTableGetFloat(STOPS, i, "z"), here.area);
             float gap = getDistance(here, point);
@@ -1040,6 +1120,11 @@ public class transport_site extends script.base_script
 
     public void updateTransport(obj_id self) throws InterruptedException
     {
+        if (row(self) < 0)
+        {
+            cleanupTransport(self);
+            return;
+        }
         if (!hasObjVar(self, ACTORS))
         {
             if (getCalendarTime() >= getIntObjVar(self, NEXT))
