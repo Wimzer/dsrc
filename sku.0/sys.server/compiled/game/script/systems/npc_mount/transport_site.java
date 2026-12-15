@@ -483,6 +483,52 @@ public class transport_site extends script.base_script
         }
         refreshLinks(self);
         obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        if (stayAboard(self) && actors != null && member(self, actors[0]) && living(actors[0])
+                && living(mount) && !isDisabled(mount) && !hasObjVar(mount, WRECK)
+                && !hasObjVar(self, K + "footCombat"))
+        {
+            if (!validThreat(self, attacker))
+            {
+                return SCRIPT_CONTINUE;
+            }
+            obj_id driver = actors[0];
+            boolean newAttacker = true;
+            obj_id[] targets = getHateList(driver);
+            if (targets != null)
+            {
+                for (obj_id target : targets)
+                {
+                    if (target == attacker)
+                    {
+                        newAttacker = false;
+                    }
+                }
+            }
+            if (newAttacker)
+            {
+                if (!ai_lib.isInCombat(driver))
+                {
+                    startCombat(driver, attacker);
+                }
+                // Vehicle damage does not give a rider native damage hate.
+                // startCombat alone creates a zero-hate entry, which cannot
+                // win pursuitTarget. Seed once per new native hate-list entry.
+                addHate(driver, attacker, 1);
+            }
+            String stage = getStringObjVar(self, STAGE);
+            if (newAttacker && ("patrol".equals(stage) || "pursuit".equals(stage)))
+            {
+                updateSeatedCombat(self); // Existing summed-hate selection/retarget activation.
+            }
+            if (newAttacker && getObjIdObjVar(self, K + "target") != attacker)
+            {
+                // A weaker new threat (or boarding) still reaches the crew.
+                // The selected target was already activated by the pursuit path.
+                ai_lib.triggerAgroLinks(driver, attacker);
+            }
+            return SCRIPT_CONTINUE;
+        }
         if (actors != null)
         {
             for (obj_id actor : actors)
@@ -1048,6 +1094,10 @@ public class transport_site extends script.base_script
 
     public void beginDeploy(obj_id self) throws InterruptedException
     {
+        if (stayAboard(self))
+        {
+            return;
+        }
         removeObjVar(self, K + "calmSince");
         obj_id mount = getObjIdObjVar(self, MOUNT);
         obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
@@ -1089,6 +1139,22 @@ public class transport_site extends script.base_script
 
     public void park(obj_id self, boolean atStop) throws InterruptedException
     {
+        if (stayAboard(self))
+        {
+            return;
+        }
+        prepareExit(self, atStop);
+        setObjVar(self, STAGE, "deploy");
+        obj_id mount = getObjIdObjVar(self, MOUNT);
+        obj_id driver = getObjIdArrayObjVar(self, ACTORS)[0];
+        if (living(driver) && getMountId(driver) == mount)
+        {
+            rememberDeploymentHome(driver, getLocation(mount));
+        }
+    }
+
+    public void prepareExit(obj_id self, boolean atStop) throws InterruptedException
+    {
         obj_id mount = getObjIdObjVar(self, MOUNT);
         obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
         if (living(actors[0]))
@@ -1116,11 +1182,6 @@ public class transport_site extends script.base_script
         }
         setObjVar(self, K + "exitOrigin", at);
         setObjVar(self, K + "exitYaw", yaw);
-        setObjVar(self, STAGE, "deploy");
-        if (living(actors[0]) && getMountId(actors[0]) == mount)
-        {
-            rememberDeploymentHome(actors[0], getLocation(mount));
-        }
     }
 
     public location exitPoint(obj_id self, int seat) throws InterruptedException
@@ -1384,9 +1445,10 @@ public class transport_site extends script.base_script
         obj_id mount = getObjIdObjVar(self, MOUNT);
         if (!hasObjVar(self, K + "footCombat"))
         {
-            park(self, false); // Stop the driver's patrol/follow before detaching.
             setObjVar(self, K + "footCombat", true);
+            setObjVar(self, STAGE, "foot");
             removeObjVar(self, K + "target");
+            prepareExit(self, false); // Stop and capture exits, never enter deploy.
             diagnostic(self, "Loss", "reason=" + reason);
         }
         setObjVar(self, STAGE, "foot");
