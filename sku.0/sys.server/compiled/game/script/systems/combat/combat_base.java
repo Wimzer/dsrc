@@ -671,9 +671,16 @@ public class combat_base extends script.base_script
         }
         return isInAttackRange(attacker, target, actionData, weaponData, verbose);
     }
+    // Subclasses may supply a validated firing origin without changing the
+    // attacker, equipped weapon, range modifiers or damage ownership.
+    public float getCombatDistance(obj_id attacker, obj_id target) throws InterruptedException
+    {
+        return getDistance(attacker, target);
+    }
+
     public boolean isInAttackRange(obj_id attacker, obj_id target, combat_data actionData, weapon_data weaponData, boolean verbose) throws InterruptedException
     {
-        float dist = getDistance(attacker, target);
+        float dist = getCombatDistance(attacker, target);
         float adjustMin = 0.0f;
         float adjustMax = 0.0f;
         if (dist > combat_engine.getMaxCombatRange() && actionData.ignore_distance == 0)

@@ -172,6 +172,19 @@ public class transport_member extends script.ai.creature_combat
         return seatedFireRefusal(self, target) == null;
     }
 
+    public float getCombatDistance(obj_id attacker, obj_id target) throws InterruptedException
+    {
+        if (!transport_site.seatedStayAboard(attacker))
+        {
+            return super.getCombatDistance(attacker, target);
+        }
+        // Slotted containment is not a server transform attachment. Only the
+        // driver moves; passengers can retain their boarding-world positions.
+        // Use the validated vehicle centre, not a client-only seat hardpoint.
+        float distance = getDistance(getWorldLocation(getMountId(attacker)), getWorldLocation(target));
+        return distance < 0.0f ? Float.MAX_VALUE : distance;
+    }
+
     public String seatedFireRefusal(obj_id self, obj_id target) throws InterruptedException
     {
         obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
@@ -206,11 +219,11 @@ public class transport_member extends script.ai.creature_combat
             return "action_" + action;
         }
         range_info range = aiGetWeaponRangeInfo(weapon);
-        if (getDistance(self, target) >= range.maxRange)
+        if (getCombatDistance(self, target) >= range.maxRange)
         {
             return "range";
         }
-        return canSee(self, target) ? null : "los";
+        return canSee(getMountId(self), target) ? null : "los";
     }
 
     public int transportCombatDiagnostic(obj_id self, dictionary params) throws InterruptedException
@@ -234,7 +247,9 @@ public class transport_member extends script.ai.creature_combat
                 hasHate = hasHate || hated == target;
             }
         }
-        String refusal = transport_site.seatedStayAboard(self) ? seatedFireRefusal(self, target) : "notSeated";
+        boolean seated = transport_site.seatedStayAboard(self);
+        String refusal = seated ? seatedFireRefusal(self, target) : "notSeated";
+        obj_id weapon = getCurrentWeapon(self);
         transport_site.diagnostic(site, "CrewCombat", "actor=" + self
                 + " seat=" + getIntObjVar(self, transport_site.K + "seat") + " target=" + target
                 + " hadHate=" + params.getString("hadHate") + " wasInCombat=" + params.getString("wasInCombat")
@@ -245,6 +260,9 @@ public class transport_member extends script.ai.creature_combat
                 + " attackReached=" + utils.getIntScriptVar(self, transport_site.K + "attackReached")
                 + " shotDispatch=" + utils.getStringScriptVar(self, transport_site.K + "shotDispatch")
                 + " fireRefusal=" + (refusal == null ? "none" : refusal)
+                + " distance=" + getCombatDistance(self, target)
+                + " positionSource=" + (seated ? "vehicle_world" : "rider_object")
+                + " weaponMaxRange=" + (isIdValid(weapon) && exists(weapon) ? aiGetWeaponRangeInfo(weapon).maxRange : -1.0f)
                 + " cooldown=" + getCooldownTimeLeft(self, getStringCrc("defaultattack"))
                 + " nextShot=" + utils.getFloatScriptVar(self, transport_site.K + "nextShot"));
         return SCRIPT_CONTINUE;
