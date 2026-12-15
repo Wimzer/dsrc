@@ -149,7 +149,11 @@ public class creature_combat extends script.systems.combat.combat_base
                 }
                 else 
                 {
-                    if (!hasObjVar(self, "forceNoMovement"))
+                    if (!allowCombatHomeReturn(self))
+                    {
+                        cleanupForTether(self);
+                    }
+                    else if (!hasObjVar(self, "forceNoMovement"))
                     {
                         aiTether(self);
                     }
@@ -174,6 +178,12 @@ public class creature_combat extends script.systems.combat.combat_base
         }
         ai_combat_assist.callForAssist();
         return SCRIPT_CONTINUE;
+    }
+    // Scoped subclasses may keep a contained actor still without replacing
+    // combat frames or copying the stock combat-exit bookkeeping.
+    public boolean allowCombatHomeReturn(obj_id self) throws InterruptedException
+    {
+        return true;
     }
     public void cleanupForTether(obj_id self) throws InterruptedException
     {
@@ -348,7 +358,11 @@ public class creature_combat extends script.systems.combat.combat_base
                 messageTo(self, "postCombatPathHome", null, 1, false);
                 return;
             }
-            if (!hasObjVar(self, "forceNoMovement"))
+            if (!allowCombatHomeReturn(self))
+            {
+                cleanupForTether(self);
+            }
+            else if (!hasObjVar(self, "forceNoMovement"))
             {
                 aiTether(self);
             }

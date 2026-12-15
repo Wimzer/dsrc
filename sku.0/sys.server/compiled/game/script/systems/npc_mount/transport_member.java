@@ -55,6 +55,13 @@ public class transport_member extends script.ai.creature_combat
         return super.OnExitedCombat(self);
     }
 
+    public boolean allowCombatHomeReturn(obj_id self) throws InterruptedException
+    {
+        // Same native-containment exception as boarding/radial validation:
+        // roster, generation, NPC, actual mount, primary rider and paired CD.
+        return !transport_site.seatedStayAboard(self);
+    }
+
     public int OnDefenderCombatAction(obj_id self, obj_id attacker, obj_id weapon, int result) throws InterruptedException
     {
         attacked(self, attacker);
@@ -66,8 +73,7 @@ public class transport_member extends script.ai.creature_combat
         obj_id self = getSelf();
         if (isIdValid(getMountId(self)))
         {
-            attacked(self, target);
-            if (canFirePistol(self, target)
+            if (canFireSeated(self, target)
                     && getCooldownTimeLeft(self, getStringCrc("defaultattack")) <= 0.0f
                     && getGameTime() >= utils.getFloatScriptVar(self, transport_site.K + "nextShot"))
             {
@@ -85,7 +91,8 @@ public class transport_member extends script.ai.creature_combat
     public boolean driverWeapon(obj_id self) throws InterruptedException
     {
         obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
-        if (!transport_site.member(site, self) || getIntObjVar(self, transport_site.K + "seat") != 0
+        if (!transport_site.member(site, self) || transport_site.stayAboard(site)
+                || getIntObjVar(self, transport_site.K + "seat") != 0
                 || !transport_site.living(self))
         {
             return false;
@@ -150,9 +157,30 @@ public class transport_member extends script.ai.creature_combat
         return getDistance(self, target) < range.maxRange && canSee(self, target);
     }
 
+    public boolean canFireSeated(obj_id self, obj_id target) throws InterruptedException
+    {
+        if (!transport_site.seatedStayAboard(self))
+        {
+            return canFirePistol(self, target); // Retain parked deploy-mode driver.
+        }
+        obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
+        obj_id weapon = getCurrentWeapon(self);
+        if (hasObjVar(site, transport_site.K + "footCombat") || !ai_lib.isInCombat(self)
+                || aiIsTethered(self) || !transport_site.living(target) || !pvpCanAttack(self, target)
+                || !isIdValid(weapon) || !exists(weapon)
+                || combat.getWeaponCategory(getWeaponType(weapon)) != combat.RANGED_WEAPON
+                || combat.canPerformAction(mounted_sandtrooper.ACTION_RANGED_SHOT, self) != combat.ACTION_SUCCESS)
+        {
+            return false;
+        }
+        range_info range = aiGetWeaponRangeInfo(weapon);
+        return getDistance(self, target) < range.maxRange && canSee(self, target);
+    }
+
     public int npcMountedShot(obj_id self, obj_id target, String params, float defaultTime) throws InterruptedException
     {
-        if (!canFirePistol(self, target)
+        if (!canFireSeated(self, target)
+                || getCooldownTimeLeft(self, getStringCrc("defaultattack")) > 0.0f
                 || getGameTime() < utils.getFloatScriptVar(self, transport_site.K + "nextShot"))
         {
             return SCRIPT_OVERRIDE;
@@ -164,7 +192,8 @@ public class transport_member extends script.ai.creature_combat
         // Existing command defaultTime is one second; reject duplicate queued
         // dispatches without issuing another damage action or another bolt.
         utils.setScriptVar(self, transport_site.K + "nextShot", getGameTime() + 1.0f);
-        if (!transport_site.parkedDriver(self) || !exists(target))
+        boolean seated = transport_site.seatedStayAboard(self);
+        if ((!seated && !transport_site.parkedDriver(self)) || !exists(target))
         {
             return SCRIPT_CONTINUE; // Synchronous driver death/detach: no late bolt.
         }
@@ -174,10 +203,28 @@ public class transport_member extends script.ai.creature_combat
         if (isIdValid(anchor) && exists(anchor) && isPlayer(anchor) && getDistance(mount, anchor) <= 128.0f)
         {
             int row = transport_site.profile(site);
+            String projectile = dataTableGetString(transport_site.PROFILES, row, "projectile_template");
+            String hardpoint = dataTableGetString(transport_site.PROFILES, row, "driver_hardpoint");
+            if (seated)
+            {
+                // ProjectileManager accepts a shared weapon template, not a
+                // bespoke projectile. Match the stock-selected equipped gun.
+                String weapon = getTemplateName(getCurrentWeapon(self));
+                int slash = weapon.lastIndexOf('/');
+                projectile = weapon.substring(0, slash + 1) + "shared_" + weapon.substring(slash + 1);
+                int seat = getIntObjVar(self, transport_site.K + "seat");
+                hardpoint = seat == 0 ? "player" : "passenger_" + seat;
+            }
             createClientProjectileObjectToObject(anchor,
-                    dataTableGetString(transport_site.PROFILES, row, "projectile_template"), mount,
-                    dataTableGetString(transport_site.PROFILES, row, "driver_hardpoint"), target, "root",
+                    projectile, mount, hardpoint, target, "root",
                     dataTableGetFloat(transport_site.PROFILES, row, "projectile_speed"), 3.0f, false, 0, 0, 0, 0);
+        }
+        int shots = utils.getIntScriptVar(self, transport_site.K + "shotLogs");
+        if (shots < 4)
+        {
+            utils.setScriptVar(self, transport_site.K + "shotLogs", shots + 1);
+            transport_site.diagnostic(site, "Shot", "actor=" + self
+                    + " seat=" + getIntObjVar(self, transport_site.K + "seat") + " target=" + target);
         }
         return SCRIPT_CONTINUE; // A missing spectator never cancels normal damage.
     }
