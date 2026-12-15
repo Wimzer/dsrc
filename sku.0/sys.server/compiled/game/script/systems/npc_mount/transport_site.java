@@ -635,6 +635,50 @@ public class transport_site extends script.base_script
         pathTo(driver, points[nearest]);
     }
 
+    public void engageSeatedCrew(obj_id self, obj_id target) throws InterruptedException
+    {
+        int probe = utils.getIntScriptVar(self, K + "combatProbe") + 1;
+        utils.setScriptVar(self, K + "combatProbe", probe);
+        obj_id source = null;
+        for (obj_id actor : getObjIdArrayObjVar(self, ACTORS))
+        {
+            if (!member(self, actor) || !living(actor))
+            {
+                continue;
+            }
+            boolean hasHate = false;
+            obj_id[] targets = getHateList(actor);
+            if (targets != null)
+            {
+                for (obj_id hated : targets)
+                {
+                    if (hated == target)
+                    {
+                        hasHate = true; // startCombat's zero-hate entry still counts.
+                    }
+                }
+            }
+            if (hasHate && !isIdValid(source))
+            {
+                source = actor;
+            }
+            dictionary d = new dictionary();
+            d.put("target", target);
+            d.put("serial", getIntObjVar(self, K + "serial"));
+            d.put("probe", probe);
+            d.put("hadHate", String.valueOf(hasHate));
+            d.put("wasInCombat", String.valueOf(ai_lib.isInCombat(actor)));
+            messageTo(actor, "transportCombatDiagnostic", d, 1.0f, false);
+        }
+        if (isIdValid(source))
+        {
+            // A link is only a roster until triggered. Stock damage normally
+            // triggers it; pursuit must also handle hate acquired without that
+            // callback. Activate once per engagement/retarget, never per frame.
+            ai_lib.triggerAgroLinks(source, target);
+        }
+    }
+
     public void updateSeatedCombat(obj_id self) throws InterruptedException
     {
         obj_id[] actors = getObjIdArrayObjVar(self, ACTORS);
@@ -698,7 +742,8 @@ public class transport_site extends script.base_script
             return;
         }
         obj_id previous = getObjIdObjVar(self, K + "target");
-        if (!"pursuit".equals(stage))
+        boolean engaging = !"pursuit".equals(stage);
+        if (engaging)
         {
             ai_lib.clearPatrolPath(driver);
             setObjVar(self, STAGE, "pursuit");
@@ -706,6 +751,10 @@ public class transport_site extends script.base_script
         if (previous != target)
         {
             setObjVar(self, K + "target", target);
+        }
+        if (engaging || previous != target)
+        {
+            engageSeatedCrew(self, target);
         }
         float distance = profileFloat(self, "standoff_distance");
         setMovementRun(driver);

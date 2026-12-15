@@ -42,6 +42,8 @@ public class transport_member extends script.ai.creature_combat
 
     public int OnEnteredCombat(obj_id self) throws InterruptedException
     {
+        utils.removeScriptVar(self, transport_site.K + "attackReached");
+        utils.removeScriptVar(self, transport_site.K + "shotDispatch");
         transport_site.applyDeploymentHome(self);
         attacked(self, getHateTarget(self));
         int result = super.OnEnteredCombat(self);
@@ -73,6 +75,10 @@ public class transport_member extends script.ai.creature_combat
         obj_id self = getSelf();
         if (isIdValid(getMountId(self)))
         {
+            if (!utils.hasScriptVar(self, transport_site.K + "attackReached"))
+            {
+                utils.setScriptVar(self, transport_site.K + "attackReached", getGameTime());
+            }
             if (canFireSeated(self, target)
                     && getCooldownTimeLeft(self, getStringCrc("defaultattack")) <= 0.0f
                     && getGameTime() >= utils.getFloatScriptVar(self, transport_site.K + "nextShot"))
@@ -163,18 +169,85 @@ public class transport_member extends script.ai.creature_combat
         {
             return canFirePistol(self, target); // Retain parked deploy-mode driver.
         }
+        return seatedFireRefusal(self, target) == null;
+    }
+
+    public String seatedFireRefusal(obj_id self, obj_id target) throws InterruptedException
+    {
         obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
         obj_id weapon = getCurrentWeapon(self);
-        if (hasObjVar(site, transport_site.K + "footCombat") || !ai_lib.isInCombat(self)
-                || aiIsTethered(self) || !transport_site.living(target) || !pvpCanAttack(self, target)
-                || !isIdValid(weapon) || !exists(weapon)
-                || combat.getWeaponCategory(getWeaponType(weapon)) != combat.RANGED_WEAPON
-                || combat.canPerformAction(mounted_rider.ACTION_RANGED_SHOT, self) != combat.ACTION_SUCCESS)
+        if (hasObjVar(site, transport_site.K + "footCombat"))
         {
-            return false;
+            return "footCombat";
+        }
+        if (!ai_lib.isInCombat(self))
+        {
+            return "notInCombat";
+        }
+        if (aiIsTethered(self))
+        {
+            return "tethered";
+        }
+        if (!transport_site.living(target) || !pvpCanAttack(self, target))
+        {
+            return "invalidTarget";
+        }
+        if (!isIdValid(weapon) || !exists(weapon))
+        {
+            return "noWeapon";
+        }
+        if (combat.getWeaponCategory(getWeaponType(weapon)) != combat.RANGED_WEAPON)
+        {
+            return "notRanged";
+        }
+        int action = combat.canPerformAction(mounted_rider.ACTION_RANGED_SHOT, self);
+        if (action != combat.ACTION_SUCCESS)
+        {
+            return "action_" + action;
         }
         range_info range = aiGetWeaponRangeInfo(weapon);
-        return getDistance(self, target) < range.maxRange && canSee(self, target);
+        if (getDistance(self, target) >= range.maxRange)
+        {
+            return "range";
+        }
+        return canSee(self, target) ? null : "los";
+    }
+
+    public int transportCombatDiagnostic(obj_id self, dictionary params) throws InterruptedException
+    {
+        obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
+        if (params == null || !transport_site.member(site, self) || !transport_site.living(self)
+                || params.getInt("serial") != getIntObjVar(site, transport_site.K + "serial")
+                || params.getInt("probe") != utils.getIntScriptVar(site, transport_site.K + "combatProbe")
+                || utils.getIntScriptVar(self, transport_site.K + "reportedProbe") == params.getInt("probe"))
+        {
+            return SCRIPT_CONTINUE;
+        }
+        utils.setScriptVar(self, transport_site.K + "reportedProbe", params.getInt("probe"));
+        obj_id target = params.getObjId("target");
+        obj_id[] targets = getHateList(self);
+        boolean hasHate = false;
+        if (targets != null)
+        {
+            for (obj_id hated : targets)
+            {
+                hasHate = hasHate || hated == target;
+            }
+        }
+        String refusal = transport_site.seatedStayAboard(self) ? seatedFireRefusal(self, target) : "notSeated";
+        transport_site.diagnostic(site, "CrewCombat", "actor=" + self
+                + " seat=" + getIntObjVar(self, transport_site.K + "seat") + " target=" + target
+                + " hadHate=" + params.getString("hadHate") + " wasInCombat=" + params.getString("wasInCombat")
+                + " hasHate=" + hasHate + " hate=" + getHate(self, target) + " hateTarget=" + getHateTarget(self)
+                + " inCombat=" + ai_lib.isInCombat(self) + " posture=" + getPosture(self)
+                + " lastFrame=" + utils.getIntScriptVar(self, "creature_combat.lastCombatFrame")
+                + " now=" + getGameTime() + " queueSince=" + utils.getIntScriptVar(self, "creature_combat.commandQueueTime")
+                + " attackReached=" + utils.getIntScriptVar(self, transport_site.K + "attackReached")
+                + " shotDispatch=" + utils.getStringScriptVar(self, transport_site.K + "shotDispatch")
+                + " fireRefusal=" + (refusal == null ? "none" : refusal)
+                + " cooldown=" + getCooldownTimeLeft(self, getStringCrc("defaultattack"))
+                + " nextShot=" + utils.getFloatScriptVar(self, transport_site.K + "nextShot"));
+        return SCRIPT_CONTINUE;
     }
 
     public int npcMountedShot(obj_id self, obj_id target, String params, float defaultTime) throws InterruptedException
@@ -183,12 +256,15 @@ public class transport_member extends script.ai.creature_combat
                 || getCooldownTimeLeft(self, getStringCrc("defaultattack")) > 0.0f
                 || getGameTime() < utils.getFloatScriptVar(self, transport_site.K + "nextShot"))
         {
+            utils.setScriptVar(self, transport_site.K + "shotDispatch", "guardRefused");
             return SCRIPT_OVERRIDE;
         }
         if (!combatStandardAction(mounted_rider.ACTION_RANGED_SHOT, self, target, params, "", ""))
         {
+            utils.setScriptVar(self, transport_site.K + "shotDispatch", "combatStandardActionFalse");
             return SCRIPT_OVERRIDE;
         }
+        utils.setScriptVar(self, transport_site.K + "shotDispatch", "damageDispatched");
         // Existing command defaultTime is one second; reject duplicate queued
         // dispatches without issuing another damage action or another bolt.
         utils.setScriptVar(self, transport_site.K + "nextShot", getGameTime() + 1.0f);
