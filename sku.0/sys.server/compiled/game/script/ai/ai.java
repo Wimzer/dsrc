@@ -1367,7 +1367,7 @@ public class ai extends script.base_script
             wontEnter = true;
         }
         if (!permissionsIsAllowed(destContainer, self)
-                && !script.systems.npc_mount.mounted_sandtrooper.isPrototypeMountTransfer(self, destContainer, transferer))
+                && !script.systems.npc_mount.mounted_rider.isMountTransferAllowed(self, destContainer, transferer))
         {
             wontEnter = true;
         }
@@ -1783,7 +1783,7 @@ public class ai extends script.base_script
         {
             return SCRIPT_CONTINUE;
         }
-        if (script.systems.npc_mount.mounted_sandtrooper.isValidMountedContainment(self, myContainer))
+        if (script.systems.npc_mount.mounted_rider.isValidMountedContainment(self, myContainer))
         {
             return SCRIPT_CONTINUE;
         }

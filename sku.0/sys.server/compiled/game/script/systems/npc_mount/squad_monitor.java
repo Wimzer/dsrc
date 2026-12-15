@@ -10,20 +10,7 @@ public class squad_monitor extends script.base_script
     public static final String HEARTBEAT = "squadMonitorHeartbeat";
     public static final String SCRIPTVAR_TOKEN = "npcMountSquad.monitor.token";
     public static final float HEARTBEAT_SECONDS = 5.0f;
-    // Temporary nearby test identity every sixth existing site heartbeat (30 s).
-    public static final boolean SQUAD_NAME_CHAT = true;
-    public static final float HIBERNATION_DELAY = 5.0f * 24.0f * 60.0f * 60.0f;
-    // First swg-test deployment only: MUST be false for release (stock hibernation).
-    public static final boolean TEST_KEEP_AWAKE = true;
     public static final float PATROL_VIEW_RADIUS = 384.0f;
-
-    public static void prepareMember(obj_id actor) throws InterruptedException
-    {
-        if (TEST_KEEP_AWAKE)
-        {
-            setHibernationDelay(actor, HIBERNATION_DELAY);
-        }
-    }
 
     public static void applyPatrolView(obj_id actor) throws InterruptedException
     {
@@ -42,7 +29,14 @@ public class squad_monitor extends script.base_script
         {
             line += " " + detail;
         }
-        LOG(CHANNEL, line);
+        try
+        {
+            LOG(CHANNEL, line);
+        }
+        catch (Exception ignored)
+        {
+            // Operational logging must not change gameplay or cleanup.
+        }
     }
 
     public static String stateName(int state)
@@ -56,12 +50,6 @@ public class squad_monitor extends script.base_script
             case squad_state.REGROUPING: return "regrouping";
             default: return "unknown" + state;
         }
-    }
-
-    public static boolean heartbeatState(int state)
-    {
-        return state == squad_state.ASSEMBLING || state == squad_state.DEPARTING
-                || state == squad_state.PATROLLING || state == squad_state.REGROUPING;
     }
 
     public static float tenth(float value)

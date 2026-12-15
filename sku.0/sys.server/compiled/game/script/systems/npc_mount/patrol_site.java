@@ -3,7 +3,6 @@ package script.systems.npc_mount;
 import script.*;
 import script.library.ai_lib;
 import script.library.callable;
-import script.library.chat;
 import script.library.create;
 import script.library.gcw;
 import script.library.utils;
@@ -22,7 +21,6 @@ public class patrol_site extends squad_coordinator
     public static final String NEXT_SPAWN = "npcMountPatrol.nextSpawn";
     public static final String MOUNT = "npcMountPatrol.mount";
     public static final String DEVICE = "npcMountPatrol.device";
-    public static final String OVERRIDE_STARTED = "npcMountPatrol.overrideStarted";
     public static final String ROSTER_MASK = "npcMountPatrol.rosterMask";
     public static final String ROSTER_PENDING = "npcMountPatrol.rosterPending";
     public static final int MIN_ESCORTS = 2;
@@ -71,12 +69,6 @@ public class patrol_site extends squad_coordinator
 
     public void initializeSite(obj_id self) throws InterruptedException
     {
-        // Test delay is local to this loaded site, not to each spawned group.
-        // Retain it on script reinitialization; a server restart starts a new test.
-        if (!utils.hasScriptVar(self, OVERRIDE_STARTED))
-        {
-            utils.setScriptVar(self, OVERRIDE_STARTED, getGameTime());
-        }
         if (hasScript(self, "poi.exterior_spawner.exterior_spawner"))
         {
             detachScript(self, "poi.exterior_spawner.exterior_spawner");
@@ -216,22 +208,8 @@ public class patrol_site extends squad_coordinator
         }
         int imperial = resolved ? getGcwImperialScorePercentile(region) : 50;
         String faction = imperial >= 50 ? "imperial" : "rebel";
-        // Table-only test override: empty/invalid values use GCW, regardless of stale test objvars.
-        String override = row < 0 ? null : dataTableGetString(SITES, row, "forceFaction");
-        int after = row < 0 ? 0 : Math.max(0, dataTableGetInt(SITES, row, "forceFactionAfter"));
-        int elapsed = getGameTime() - utils.getIntScriptVar(self, OVERRIDE_STARTED);
-        boolean configured = "imperial".equals(override) || "rebel".equals(override);
-        boolean forced = configured && elapsed >= after;
-        if (forced)
-        {
-            faction = override;
-        }
-        int next = configured && !forced ? Math.min(GCW_SECONDS, after - elapsed) : GCW_SECONDS;
-        setObjVar(self, NEXT_CHECK, getGameTime() + Math.max(1, next));
+        setObjVar(self, NEXT_CHECK, getGameTime() + GCW_SECONDS);
         setObjVar(self, DESIRED, faction);
-        squad_monitor.event(self, "gcwCheck", "region=" + region + " imperial=" + imperial
-                + " rebel=" + (100 - imperial) + " faction=" + faction + " forced=" + (forced ? 1 : 0)
-                + " source=" + (forced ? "override" : "gcw") + " forceAfter=" + after + " elapsed=" + elapsed);
         return faction;
     }
 
@@ -359,18 +337,18 @@ public class patrol_site extends squad_coordinator
         setObjVar(self, MOUNT, mount);
         obj_id leader = actors[0];
         setObjVar(mount, "npcMount.mountSpawner", self.toString());
-        setObjVar(mount, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER, leader);
-        setObjVar(mount, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE, mounted_sandtrooper.ROLE_MOUNT);
-        setObjVar(leader, mounted_sandtrooper.OBJVAR_MOUNT, mount);
+        setObjVar(mount, mounted_rider.OBJVAR_AUXILIARY_OWNER, leader);
+        setObjVar(mount, mounted_rider.OBJVAR_AUXILIARY_ROLE, mounted_rider.ROLE_MOUNT);
+        setObjVar(leader, mounted_rider.OBJVAR_MOUNT, mount);
         setObjVar(leader, "npcMount.riderSpawner", self.toString());
         setObjVar(leader, "npcMount.mountSpawner", self.toString());
         setObjVar(leader, "npcMount.controlDeviceTemplate", dataTableGetString(FACTIONS, row, "mountDevice"));
-        attachScript(mount, mounted_sandtrooper.SCRIPT_MOUNT_CANDIDATE);
+        attachScript(mount, mounted_rider.SCRIPT_MOUNT_CANDIDATE);
         for (obj_id actor : actors)
         {
             attachScript(actor, "systems.npc_mount.squad_member");
         }
-        attachScript(leader, "systems.npc_mount.mounted_sandtrooper");
+        attachScript(leader, "systems.npc_mount.mounted_rider");
         equipMembers(self);
         squad_binding.refreshAgroLinks(self);
         utils.setScriptVar(self, ROSTER_MASK, (1 << actors.length) - 1);
@@ -426,15 +404,15 @@ public class patrol_site extends squad_coordinator
         obj_id leader = actors[0];
         obj_id mount = getObjIdObjVar(self, MOUNT);
         obj_id device = isIdValid(leader) && exists(leader)
-                ? getObjIdObjVar(leader, mounted_sandtrooper.OBJVAR_CONTROL_DEVICE) : null;
+                ? getObjIdObjVar(leader, mounted_rider.OBJVAR_CONTROL_DEVICE) : null;
         if (!isIdValid(device) && isIdValid(mount) && exists(mount)
-                && getObjIdObjVar(mount, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER) == leader)
+                && getObjIdObjVar(mount, mounted_rider.OBJVAR_AUXILIARY_OWNER) == leader)
         {
             device = callable.getCallableCD(mount);
         }
         if (isIdValid(device) && exists(device) && !isPlayer(device)
-                && getObjIdObjVar(device, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER) == leader
-                && mounted_sandtrooper.ROLE_CONTROL_DEVICE.equals(getStringObjVar(device, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE)))
+                && getObjIdObjVar(device, mounted_rider.OBJVAR_AUXILIARY_OWNER) == leader
+                && mounted_rider.ROLE_CONTROL_DEVICE.equals(getStringObjVar(device, mounted_rider.OBJVAR_AUXILIARY_ROLE)))
         {
             setObjVar(self, DEVICE, device);
         }
@@ -468,14 +446,14 @@ public class patrol_site extends squad_coordinator
             }
         }
         if (isIdValid(mount) && exists(mount) && !isPlayer(mount)
-                && getObjIdObjVar(mount, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER) == leader
-                && mounted_sandtrooper.ROLE_MOUNT.equals(getStringObjVar(mount, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE)))
+                && getObjIdObjVar(mount, mounted_rider.OBJVAR_AUXILIARY_OWNER) == leader
+                && mounted_rider.ROLE_MOUNT.equals(getStringObjVar(mount, mounted_rider.OBJVAR_AUXILIARY_ROLE)))
         {
             destroyObject(mount);
         }
         if (isIdValid(device) && exists(device) && !isPlayer(device)
-                && getObjIdObjVar(device, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER) == leader
-                && mounted_sandtrooper.ROLE_CONTROL_DEVICE.equals(getStringObjVar(device, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE)))
+                && getObjIdObjVar(device, mounted_rider.OBJVAR_AUXILIARY_OWNER) == leader
+                && mounted_rider.ROLE_CONTROL_DEVICE.equals(getStringObjVar(device, mounted_rider.OBJVAR_AUXILIARY_ROLE)))
         {
             callable.setCDCallable(device, null);
             destroyObject(device);
@@ -490,7 +468,6 @@ public class patrol_site extends squad_coordinator
         int delay = row < 0 ? 180 : dataTableGetInt(SITES, row, "respawnSeconds");
         setObjVar(self, NEXT_SPAWN, getGameTime() + delay);
         setState(self, squad_state.ASSEMBLING);
-        squad_monitor.event(self, "siteRetired", "reason=" + reason + " nextSpawn=" + getIntObjVar(self, NEXT_SPAWN));
         squad_monitor.event(self, "groupRetire", "reason=" + reason + " escorts=" + escorts
                 + " nextSpawn=" + getIntObjVar(self, NEXT_SPAWN));
     }
@@ -617,36 +594,6 @@ public class patrol_site extends squad_coordinator
         }
     }
 
-    public String testName(obj_id self) throws InterruptedException
-    {
-        int row = siteRow(self);
-        if (row < 0)
-        {
-            return "";
-        }
-        String city = dataTableGetString(SITES, row, "city");
-        String[] words = city.split("_");
-        String readable = "";
-        for (String word : words)
-        {
-            if (word.length() > 0)
-            {
-                readable += (readable.length() == 0 ? "" : " ")
-                        + word.substring(0, 1).toUpperCase() + word.substring(1);
-            }
-        }
-        String route = dataTableGetString(SITES, row, "route");
-        int cityEnd = route.indexOf(city + "_");
-        String district = cityEnd < 0 ? route : route.substring(cityEnd + city.length() + 1);
-        int separator = district.indexOf("_");
-        if (separator >= 0)
-        {
-            district = district.substring(0, separator);
-        }
-        return "[Patrol] " + readable + " " + (dataTableGetInt(SITES, row, "groupIndex") + 1)
-                + " - " + district + " (" + self + ")";
-    }
-
     public int squadMonitorHeartbeat(obj_id self, dictionary p) throws InterruptedException
     {
         if (!squad_monitor.current(self, p))
@@ -658,20 +605,6 @@ public class patrol_site extends squad_coordinator
         {
             messageTo(self, squad_monitor.HEARTBEAT, p, squad_monitor.HEARTBEAT_SECONDS, false);
             return SCRIPT_CONTINUE;
-        }
-        if (squad_monitor.SQUAD_NAME_CHAT)
-        {
-            int ticks = (p.getInt("squadNameTicks") + 1) % 6;
-            p.put("squadNameTicks", ticks);
-            obj_id leader = members(self)[squad_state.ROLE_LEADER];
-            if (ticks == 0 && validMountedLeader(leader))
-            {
-                String name = testName(self);
-                if (name.length() > 0)
-                {
-                    chat.chat(leader, name);
-                }
-            }
         }
         return super.squadMonitorHeartbeat(self, p);
     }

@@ -51,12 +51,12 @@ public class auxiliary_support extends script.base_script
     {
         // The native detach operation may not have finished when this fires.
         // Verify once on the rider after the transfer rather than polling.
-        if (mounted_sandtrooper.ROLE_MOUNT.equals(getStringObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE)))
+        if (mounted_rider.ROLE_MOUNT.equals(getStringObjVar(self, mounted_rider.OBJVAR_AUXILIARY_ROLE)))
         {
-            obj_id owner = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
+            obj_id owner = getObjIdObjVar(self, mounted_rider.OBJVAR_AUXILIARY_OWNER);
             if (isIdValid(owner) && item == owner && exists(owner))
             {
-                messageTo(owner, "verifyMountedPairAfterPostureChange", null, mounted_sandtrooper.DISMOUNT_VERIFY_DELAY, false);
+                messageTo(owner, "verifyMountedPairAfterPostureChange", null, mounted_rider.DISMOUNT_VERIFY_DELAY, false);
             }
         }
         return SCRIPT_CONTINUE;
@@ -69,18 +69,18 @@ public class auxiliary_support extends script.base_script
 
     public void notifyOwner(obj_id self, String event) throws InterruptedException
     {
-        if (!isIdValid(self) || !hasObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER))
+        if (!isIdValid(self) || !hasObjVar(self, mounted_rider.OBJVAR_AUXILIARY_OWNER))
         {
             return;
         }
-        obj_id owner = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
-        if (!isIdValid(owner) || !exists(owner) || !mounted_sandtrooper.hasMountedCombatScript(owner))
+        obj_id owner = getObjIdObjVar(self, mounted_rider.OBJVAR_AUXILIARY_OWNER);
+        if (!isIdValid(owner) || !exists(owner) || !mounted_rider.hasMountedCombatScript(owner))
         {
             return;
         }
         dictionary params = new dictionary();
         params.put("auxiliary", self);
-        params.put("role", getStringObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE));
+        params.put("role", getStringObjVar(self, mounted_rider.OBJVAR_AUXILIARY_ROLE));
         params.put("traceEvent", event);
         messageTo(owner, "auxiliaryUnavailable", params, 0.0f, false);
     }

@@ -105,7 +105,6 @@ public class squad_coordinator extends script.base_script
                 setState(self, squad_state.ASSEMBLING);
             }
             utils.setScriptVar(self, SCRIPTVAR_ACTIVE, 1);
-            squad_monitor.event(self, "active", "epoch=" + epoch);
             squad_monitor.start(self);
         }
         reconcile(self);
@@ -180,12 +179,7 @@ public class squad_coordinator extends script.base_script
 
     public void setState(obj_id self, int state) throws InterruptedException
     {
-        int previous = hasObjVar(self, OBJVAR_STATE) ? getIntObjVar(self, OBJVAR_STATE) : -1;
         setObjVar(self, OBJVAR_STATE, state);
-        if (previous != state)
-        {
-            squad_monitor.event(self, "state", "from=" + squad_monitor.stateName(previous) + " to=" + squad_monitor.stateName(state));
-        }
     }
 
     public int squadMonitorHeartbeat(obj_id self, dictionary params) throws InterruptedException
@@ -198,37 +192,6 @@ public class squad_coordinator extends script.base_script
         tryFormationResume(self); // Bound holds even if no escort sends a recovered notice.
         squad_member.checkPatrolRecovery(self); // Retain failed/idle patrol work across temporary guards.
         checkCalmLeaderProgress(self);
-        int state = getIntObjVar(self, OBJVAR_STATE);
-        if (squad_monitor.heartbeatState(state))
-        {
-            obj_id[] current = members(self);
-            String detail = "state=" + squad_monitor.stateName(state)
-                    + " mode=open"
-                    + " hold=" + (formationHoldActive(self) ? 1 : 0)
-                    + " " + squad_monitor.where("leader", current[squad_state.ROLE_LEADER]);
-            for (int role = 1; role < current.length; role++)
-            {
-                detail += " " + squad_monitor.where("e" + role, current[role]);
-            }
-            if (state == squad_state.ASSEMBLING)
-            {
-                location assembly = getLocationObjVar(self, OBJVAR_ASSEMBLY);
-                detail += " occupied=" + occupiedMask(self) + " ready=" + mask(self, OBJVAR_READY_MASK)
-                        + " assembled=" + currentAssembledMask(self)
-                        + " mounted=" + (validMountedLeader(current[squad_state.ROLE_LEADER]) ? 1 : 0)
-                        + " calm=" + (allMembersCalm(self) ? 1 : 0)
-                        + " assembly=" + (assembly == null ? "none" : squad_monitor.tenth(assembly.x)
-                        + "," + squad_monitor.tenth(assembly.y) + "," + squad_monitor.tenth(assembly.z));
-            }
-            for (int role = 1; role < memberCount(self); role++)
-            {
-                if (living(current[role]))
-                {
-                    detail += " gap" + role + "=" + squad_monitor.tenth(escortSlotDistance(self, current[role], role));
-                }
-            }
-            squad_monitor.event(self, "heartbeat", detail);
-        }
         messageTo(self, squad_monitor.HEARTBEAT, params, squad_monitor.HEARTBEAT_SECONDS, false);
         return SCRIPT_CONTINUE;
     }
@@ -326,10 +289,6 @@ public class squad_coordinator extends script.base_script
             return SCRIPT_CONTINUE;
         }
 
-        if (!formationEvent)
-        {
-            squad_monitor.event(self, "member", "role=" + role + " actor=" + actor + " what=" + event);
-        }
         if ("formationTooFar".equals(event))
         {
             beginFormationHold(self, actor, role);
@@ -744,13 +703,6 @@ public class squad_coordinator extends script.base_script
         utils.setScriptVar(self, SCRIPTVAR_DEPART_PROGRESS, new location(at));
         utils.setScriptVar(self, SCRIPTVAR_DEPART_PROGRESS_TIME, now);
         utils.setScriptVar(self, SCRIPTVAR_DEPART_DEADLINE, now + seconds);
-        squad_monitor.event(self, "departAttempt", "actor=" + leader + " reason=" + reason
-                + " attempt=" + utils.getIntScriptVar(self, SCRIPTVAR_DEPART_ATTEMPT) + " authored=" + (index + 1)
-                + " x=" + squad_monitor.tenth(at.x) + " y=" + squad_monitor.tenth(at.y) + " z=" + squad_monitor.tenth(at.z)
-                + " targetX=" + squad_monitor.tenth(route[index].x) + " targetY=" + squad_monitor.tenth(route[index].y)
-                + " targetZ=" + squad_monitor.tenth(route[index].z) + " distance=" + squad_monitor.tenth(getDistance(at, route[index]))
-                + " movement=" + aiGetMovementState(leader) + " epoch=" + getIntObjVar(self, OBJVAR_EPOCH)
-                + " generation=" + getIntObjVar(self, OBJVAR_GENERATION));
         sendCommand(self, leader, squad_state.ROLE_LEADER, "depart");
     }
 
@@ -979,19 +931,19 @@ public class squad_coordinator extends script.base_script
 
     public boolean validMountedLeader(obj_id leader) throws InterruptedException
     {
-        if (!living(leader) || !hasObjVar(leader, mounted_sandtrooper.OBJVAR_SETUP_COMPLETE)
-                || hasObjVar(leader, mounted_sandtrooper.OBJVAR_RETIRED))
+        if (!living(leader) || !hasObjVar(leader, mounted_rider.OBJVAR_SETUP_COMPLETE)
+                || hasObjVar(leader, mounted_rider.OBJVAR_RETIRED))
         {
             return false;
         }
         obj_id mount = getMountId(leader);
         if (!isIdValid(mount) || !exists(mount) || getRiderId(mount) != leader
-                || getObjIdObjVar(leader, mounted_sandtrooper.OBJVAR_MOUNT) != mount)
+                || getObjIdObjVar(leader, mounted_rider.OBJVAR_MOUNT) != mount)
         {
             return false;
         }
-        obj_id controlDevice = getObjIdObjVar(leader, mounted_sandtrooper.OBJVAR_CONTROL_DEVICE);
-        return mounted_sandtrooper.isPreparedAuxiliaryPair(leader, mount, controlDevice);
+        obj_id controlDevice = getObjIdObjVar(leader, mounted_rider.OBJVAR_CONTROL_DEVICE);
+        return mounted_rider.isPreparedAuxiliaryPair(leader, mount, controlDevice);
     }
 
     public boolean allMembersCalm(obj_id self) throws InterruptedException
@@ -1080,9 +1032,6 @@ public class squad_coordinator extends script.base_script
         // The first valid escort report owns the single squad-wide callout.
         // Later reports still participate in recovery, but do not repeat speech.
         chat.chat(actor, squad_member.FORMATION_SPEECH);
-        squad_monitor.event(self, "formationHold", "role=" + role + " gap=" + squad_monitor.tenth(escortSlotDistance(self, actor, role))
-                + " lag=" + squad_monitor.tenth(squad_member.formationSeparation(leader, actor, offset.x, offset.z))
-                + " limit=" + squad_member.formationAlertDistance(self, offset.z));
         sendCommand(self, leader, squad_state.ROLE_LEADER, "formationHold");
     }
 
@@ -1141,7 +1090,6 @@ public class squad_coordinator extends script.base_script
             return;
         }
         utils.setScriptVar(self, SCRIPTVAR_FORMATION_RESUMING, 1);
-        squad_monitor.event(self, "formationResume", "");
         sendCommand(self, leader, squad_state.ROLE_LEADER, "formationResume");
     }
 
@@ -1263,7 +1211,7 @@ public class squad_coordinator extends script.base_script
                 && squad_binding.siteMember(actor)
                     && getObjIdObjVar(actor, squad_binding.SITE_OWNER) == self
                     && getIntObjVar(actor, squad_member.OBJVAR_ROLE) == role
-                && mounted_sandtrooper.isFromSpawner(actor, spawnerForRole(self, role));
+                && mounted_rider.isFromSpawner(actor, spawnerForRole(self, role));
     }
 
     public boolean roleEnabled(obj_id self, int role) throws InterruptedException

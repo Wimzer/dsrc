@@ -5,9 +5,9 @@ import script.ai.ai_combat_movement;
 import script.combat_engine.combat_data;
 import script.library.*;
 
-public class mounted_sandtrooper extends script.ai.creature_combat
+public class mounted_rider extends script.ai.creature_combat
 {
-    public mounted_sandtrooper()
+    public mounted_rider()
     {
     }
 
@@ -19,7 +19,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
     public static final String COMMAND_NPC_MOUNTED_SHOT = "npcMountedShot";
     public static final String ACTION_RANGED_SHOT = "rangedShot";
 
-    public static final String OBJVAR_FEATURE = "npcMount.prototype";
+    public static final String OBJVAR_FEATURE = "npcMount.feature";
     public static final String OBJVAR_RETIRED = "npcMount.retired";
     public static final String OBJVAR_SETUP_COMPLETE = "npcMount.setupComplete";
     public static final String OBJVAR_MOUNT = "npcMount.mount";
@@ -664,9 +664,9 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         return true;
     }
 
-    public static boolean isPrototypeMountTransfer(obj_id rider, obj_id destination, obj_id transferer) throws InterruptedException
+    public static boolean isMountTransferAllowed(obj_id rider, obj_id destination, obj_id transferer) throws InterruptedException
     {
-        if (!isIdValid(transferer) && validTransportSeat(rider, destination, true))
+        if (!isIdValid(transferer) && transport_site.validTransportSeat(rider, destination, true))
         {
             return true;
         }
@@ -697,7 +697,7 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public static boolean isValidMountedContainment(obj_id rider, obj_id container) throws InterruptedException
     {
-        if (validTransportSeat(rider, container, false))
+        if (transport_site.validTransportSeat(rider, container, false))
         {
             return true;
         }
@@ -727,55 +727,6 @@ public class mounted_sandtrooper extends script.ai.creature_combat
             return false;
         }
         return getMountId(rider) == mount && getRiderId(mount) == rider;
-    }
-
-    // The exception is an exact eight-slot encounter roster, never a generic
-    // vehicle/passenger permission. Native mounting chooses the first free ARG.
-    public static boolean validTransportSeat(obj_id rider, obj_id mount, boolean transferring) throws InterruptedException
-    {
-        String key = "npcMountTransport.";
-        if (!isIdValid(rider) || !exists(rider) || isPlayer(rider) || isDead(rider)
-                || ai_lib.isIncapacitated(rider) || !hasScript(rider, "systems.npc_mount.transport_member")
-                || !isIdValid(mount) || !exists(mount) || isDead(mount))
-        {
-            return false;
-        }
-        obj_id site = getObjIdObjVar(rider, key + "owner");
-        if (!isIdValid(site) || !exists(site) || !hasScript(site, "systems.npc_mount.encounter_site")
-                || !hasScript(site, "systems.npc_mount.transport_site")
-                || !hasObjVar(site, key + "vehicleTemplate")
-                || !getTemplateName(mount).equals(getStringObjVar(site, key + "vehicleTemplate"))
-                || getObjIdObjVar(site, key + "mount") != mount
-                || getObjIdObjVar(mount, key + "owner") != site
-                || getIntObjVar(site, key + "generation") <= 0
-                || getIntObjVar(rider, key + "generation") != getIntObjVar(site, key + "generation")
-                || getIntObjVar(mount, key + "generation") != getIntObjVar(site, key + "generation")
-                || !hasObjVar(mount, OBJVAR_MOUNTABLE_PREPARED)
-                || "retiring".equals(getStringObjVar(site, key + "stage")))
-        {
-            return false;
-        }
-        obj_id[] actors = getObjIdArrayObjVar(site, key + "actors");
-        int seat = getIntObjVar(rider, key + "seat");
-        obj_id cd = getObjIdObjVar(site, key + "device");
-        if (actors == null || actors.length != 8 || !hasObjVar(rider, key + "seat")
-                || seat < 0 || seat >= 8 || actors[seat] != rider
-                || !isIdValid(cd) || !exists(cd) || getObjIdObjVar(cd, key + "owner") != site
-                || callable.getCallableCD(mount) != cd || callable.getCDCallable(cd) != mount
-                || !utils.isNestedWithin(cd, actors[0]))
-        {
-            return false;
-        }
-        if (transferring)
-        {
-            String stage = getStringObjVar(site, key + "stage");
-            return ("board".equals(stage) || "reboard".equals(stage))
-                    && utils.getObjIdScriptVar(rider, key + "transfer") == mount
-                    && !isIdValid(getMountId(rider))
-                    && (seat == 0 ? !isIdValid(getRiderId(mount)) : getRiderId(mount) == actors[0]);
-        }
-        return getContainedBy(rider) == mount && getMountId(rider) == mount
-                && getRiderId(mount) == actors[0];
     }
 
     public static boolean isPreparedAuxiliaryPair(obj_id rider, obj_id mount, obj_id controlDevice) throws InterruptedException
@@ -1118,22 +1069,8 @@ public class mounted_sandtrooper extends script.ai.creature_combat
 
     public static boolean hasMountedCombatScript(obj_id rider) throws InterruptedException
     {
-        return hasScript(rider, "systems.npc_mount.mounted_sandtrooper")
-                || (hasScript(rider, "systems.npc_mount.basilisk_rider")
-                    && "basilisk".equals(getStringObjVar(rider, "npcMountEncounter.kind")));
-    }
-
-    public static boolean isBasiliskVehicle(obj_id rider, obj_id mount) throws InterruptedException
-    {
-        return isIdValid(rider) && exists(rider) && !isPlayer(rider)
-                && hasScript(rider, "systems.npc_mount.basilisk_rider")
-                && "basilisk".equals(getStringObjVar(rider, "npcMountEncounter.kind"))
-                && isIdValid(mount) && exists(mount)
-                && "object/mobile/vehicle/basilisk_war_droid.iff".equals(getTemplateName(mount))
-                && getObjIdObjVar(mount, OBJVAR_AUXILIARY_OWNER) == rider
-                && ROLE_MOUNT.equals(getStringObjVar(mount, OBJVAR_AUXILIARY_ROLE))
-                && (getObjIdObjVar(rider, OBJVAR_MOUNT) == mount
-                    || getObjIdObjVar(rider, "npcMountEncounter.preservedVehicle") == mount);
+        return hasScript(rider, "systems.npc_mount.mounted_rider")
+                || basilisk_rider.hasRiderScript(rider);
     }
 
     public boolean isOwnedAuxiliary(obj_id rider, obj_id auxiliary, String role) throws InterruptedException

@@ -96,7 +96,7 @@ public class squad_member extends script.base_script
         String spawner = getStringObjVar(actor, OBJVAR_SPAWNER);
         return squad_state.validRole(role)
                 && squad_binding.siteMember(actor)
-                && mounted_sandtrooper.isFromSpawner(actor, spawner);
+                && mounted_rider.isFromSpawner(actor, spawner);
     }
 
     public static boolean patrolAllowed(obj_id actor) throws InterruptedException
@@ -131,7 +131,6 @@ public class squad_member extends script.base_script
         if (eligible(self) && managed(self))
         {
             squad_binding.refreshAgroLinks(getObjIdObjVar(self, OBJVAR_COORDINATOR));
-            squad_monitor.prepareMember(self);
             squad_monitor.applyPatrolView(self);
             startHandshake(self);
         }
@@ -442,7 +441,6 @@ public class squad_member extends script.base_script
             stop(actor);
             clearMoveCommand(actor);
             removeObjVar(actor, OBJVAR_PERMISSION);
-            squad_monitor.event(getObjIdObjVar(actor, OBJVAR_COORDINATOR), "departAlreadyArrived", "actor=" + actor);
             notifyCoordinator(actor, "departed");
             return;
         }
@@ -495,13 +493,6 @@ public class squad_member extends script.base_script
         utils.setScriptVar(actor, SCRIPTVAR_MOVE_EPOCH, epoch);
         utils.setScriptVar(actor, SCRIPTVAR_MOVE_GENERATION, generation);
         utils.setScriptVar(actor, SCRIPTVAR_MOVE_TARGET, target);
-        if ("depart".equals(kind))
-        {
-            squad_monitor.event(getObjIdObjVar(actor, OBJVAR_COORDINATOR), "departCommand", "actor=" + actor
-                    + " attempt=" + utils.getIntScriptVar(actor, SCRIPTVAR_DEPART_ATTEMPT)
-                    + " targetX=" + squad_monitor.tenth(target.x) + " targetY=" + squad_monitor.tenth(target.y)
-                    + " targetZ=" + squad_monitor.tenth(target.z) + " distance=" + squad_monitor.tenth(getDistance(actor, target)));
-        }
         pathTo(actor, target);
     }
 
@@ -1120,10 +1111,6 @@ public class squad_member extends script.base_script
 
     public int OnMoveMoving(obj_id self) throws InterruptedException
     {
-        if (currentMoveCommand(self) && "depart".equals(utils.getStringScriptVar(self, SCRIPTVAR_MOVE_KIND)))
-        {
-            patrolDiagnostic(self, "departMoving");
-        }
         return SCRIPT_CONTINUE;
     }
 
@@ -1161,10 +1148,6 @@ public class squad_member extends script.base_script
     // only movement appropriate to its current state.
     public int resumeDefaultCalmBehavior(obj_id self, dictionary params) throws InterruptedException
     {
-        if (getIntObjVar(self, OBJVAR_PATROL_EPOCH) > 0)
-        {
-            patrolDiagnostic(self, "calmCallback");
-        }
         signal(self, "calmReady");
         return SCRIPT_CONTINUE;
     }

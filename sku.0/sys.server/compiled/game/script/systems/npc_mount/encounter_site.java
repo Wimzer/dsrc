@@ -140,16 +140,17 @@ public class encounter_site extends script.base_script
         setObjVar(rider, "npcMount.riderSpawner", self.toString());
         setObjVar(rider, "npcMount.mountSpawner", self.toString());
         setObjVar(rider, "npcMount.controlDeviceTemplate", dataTableGetString(TABLE, row, "device_template"));
-        setObjVar(rider, mounted_sandtrooper.OBJVAR_MOUNT, mount);
+        setObjVar(rider, mounted_rider.OBJVAR_MOUNT, mount);
         setObjVar(mount, "npcMount.mountSpawner", self.toString());
-        setObjVar(mount, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER, rider);
-        setObjVar(mount, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE, mounted_sandtrooper.ROLE_MOUNT);
+        setObjVar(mount, mounted_rider.OBJVAR_AUXILIARY_OWNER, rider);
+        setObjVar(mount, mounted_rider.OBJVAR_AUXILIARY_ROLE, mounted_rider.ROLE_MOUNT);
         setYaw(rider, dataTableGetFloat(TABLE, row, "yaw"));
         setYaw(mount, dataTableGetFloat(TABLE, row, "yaw"));
         setObjVar(rider, "SENTINEL", 1);
         ai_lib.setDefaultCalmBehavior(rider, ai_lib.BEHAVIOR_SENTINEL);
         attachScript(rider, "systems.npc_mount.basilisk_rider");
-        attachScript(mount, mounted_sandtrooper.SCRIPT_MOUNT_CANDIDATE);
+        attachScript(mount, mounted_rider.SCRIPT_MOUNT_CANDIDATE);
+        squad_monitor.event(self, "encounterSpawn", "kind=basilisk rider=" + rider + " mount=" + mount + " generation=" + generation);
         return SCRIPT_CONTINUE;
     }
 
@@ -165,6 +166,7 @@ public class encounter_site extends script.base_script
         {
             int delay = Math.max(1, dataTableGetInt(TABLE, row, "respawn_seconds"));
             setObjVar(self, NEXT, getGameTime() + delay);
+            squad_monitor.event(self, "encounterLoss", "rider=" + rider + " nextSpawn=" + getIntObjVar(self, NEXT));
             messageTo(self, "spawnEncounter", null, delay, false);
         }
         return SCRIPT_CONTINUE;

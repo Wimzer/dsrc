@@ -21,7 +21,6 @@ public class transport_site extends script.base_script
     public static final String SADDLES = "datatables/mount/saddle_appearance_map.iff";
     public static final String WRECK = K + "wreck";
     public static final int MIN_OCCUPANTS = 5;
-    public static final int LOG_LIMIT = 128;
     public static final float BOARD_RANGE = 10.0f;
     public static final int BOARD_STALL_SECONDS = 5;
     public static final String EXIT_HOME = K + "exitHome";
@@ -174,7 +173,56 @@ public class transport_site extends script.base_script
     {
         obj_id site = getObjIdObjVar(actor, K + "owner");
         return member(site, actor) && stayAboard(site)
-                && mounted_sandtrooper.validTransportSeat(actor, getMountId(actor), false);
+                && validTransportSeat(actor, getMountId(actor), false);
+    }
+
+    // The exception is an exact eight-slot encounter roster, never a generic
+    // vehicle/passenger permission. Native mounting chooses the first free ARG.
+    public static boolean validTransportSeat(obj_id rider, obj_id mount, boolean transferring) throws InterruptedException
+    {
+        String key = "npcMountTransport.";
+        if (!isIdValid(rider) || !exists(rider) || isPlayer(rider) || isDead(rider)
+                || ai_lib.isIncapacitated(rider) || !hasScript(rider, "systems.npc_mount.transport_member")
+                || !isIdValid(mount) || !exists(mount) || isDead(mount))
+        {
+            return false;
+        }
+        obj_id site = getObjIdObjVar(rider, key + "owner");
+        if (!isIdValid(site) || !exists(site) || !hasScript(site, "systems.npc_mount.encounter_site")
+                || !hasScript(site, "systems.npc_mount.transport_site")
+                || !hasObjVar(site, key + "vehicleTemplate")
+                || !getTemplateName(mount).equals(getStringObjVar(site, key + "vehicleTemplate"))
+                || getObjIdObjVar(site, key + "mount") != mount
+                || getObjIdObjVar(mount, key + "owner") != site
+                || getIntObjVar(site, key + "generation") <= 0
+                || getIntObjVar(rider, key + "generation") != getIntObjVar(site, key + "generation")
+                || getIntObjVar(mount, key + "generation") != getIntObjVar(site, key + "generation")
+                || !hasObjVar(mount, mounted_rider.OBJVAR_MOUNTABLE_PREPARED)
+                || "retiring".equals(getStringObjVar(site, key + "stage")))
+        {
+            return false;
+        }
+        obj_id[] actors = getObjIdArrayObjVar(site, key + "actors");
+        int seat = getIntObjVar(rider, key + "seat");
+        obj_id cd = getObjIdObjVar(site, key + "device");
+        if (actors == null || actors.length != 8 || !hasObjVar(rider, key + "seat")
+                || seat < 0 || seat >= 8 || actors[seat] != rider
+                || !isIdValid(cd) || !exists(cd) || getObjIdObjVar(cd, key + "owner") != site
+                || callable.getCallableCD(mount) != cd || callable.getCDCallable(cd) != mount
+                || !utils.isNestedWithin(cd, actors[0]))
+        {
+            return false;
+        }
+        if (transferring)
+        {
+            String stage = getStringObjVar(site, key + "stage");
+            return ("board".equals(stage) || "reboard".equals(stage))
+                    && utils.getObjIdScriptVar(rider, key + "transfer") == mount
+                    && !isIdValid(getMountId(rider))
+                    && (seat == 0 ? !isIdValid(getRiderId(mount)) : getRiderId(mount) == actors[0]);
+        }
+        return getContainedBy(rider) == mount && getMountId(rider) == mount
+                && getRiderId(mount) == actors[0];
     }
 
     public static int exitLayoutRow(obj_id site, int seat) throws InterruptedException
@@ -337,12 +385,13 @@ public class transport_site extends script.base_script
             return false;
         }
         vehicle.initializeVehicle(mount);
-        setObjVar(mount, mounted_sandtrooper.OBJVAR_MOUNTABLE_PREPARED, true);
+        setObjVar(mount, mounted_rider.OBJVAR_MOUNTABLE_PREPARED, true);
         setInvulnerable(mount, false);
         pvpSetAttackableOverride(mount, true);
         attachScript(mount, "systems.npc_mount.transport_vehicle");
         refreshLinks(self);
         beginBoard(self, false);
+        diagnostic(self, "Spawn", "mount=" + mount + " occupants=" + actors.length);
         return true;
     }
 
@@ -350,14 +399,8 @@ public class transport_site extends script.base_script
     {
         try
         {
-            int n = utils.getIntScriptVar(self, K + "logs");
-            if (n < LOG_LIMIT)
-            {
-                utils.setScriptVar(self, K + "logs", n + 1);
-                squad_monitor.event(self, "transport" + event, "generation=" + getIntObjVar(self, K + "generation")
-                        + " stage=" + getStringObjVar(self, STAGE) + " " + detail
-                        + " diagnostic=" + (n + 1) + "/" + LOG_LIMIT);
-            }
+            squad_monitor.event(self, "transport" + event, "generation=" + getIntObjVar(self, K + "generation")
+                    + " stage=" + getStringObjVar(self, STAGE) + " " + detail);
         }
         catch (Exception ignored)
         {
@@ -472,7 +515,6 @@ public class transport_site extends script.base_script
         {
             setObjVar(self, K + "deadline", getCalendarTime() + 45);
         }
-        diagnostic(self, again ? "Reboard" : "BoardStart", "");
     }
 
     public boolean validThreat(obj_id self, obj_id target) throws InterruptedException
@@ -591,7 +633,6 @@ public class transport_site extends script.base_script
         setObjVar(self, K + "returnPoint", nearest);
         setMovementRun(driver);
         pathTo(driver, points[nearest]);
-        diagnostic(self, "Return", "reason=" + reason + " point=" + nearest);
     }
 
     public void updateSeatedCombat(obj_id self) throws InterruptedException
@@ -639,7 +680,6 @@ public class transport_site extends script.base_script
         float leash = profileFloat(self, "leash_distance");
         if ("pursuit".equals(stage) && loopDistance(self, getLocation(mount)) > leash)
         {
-            diagnostic(self, "Leash", "distance=" + loopDistance(self, getLocation(mount)) + " limit=" + leash);
             returnToLoop(self, "leash");
             return;
         }
@@ -654,7 +694,6 @@ public class transport_site extends script.base_script
         }
         if (loopDistance(self, getLocation(target)) > leash)
         {
-            diagnostic(self, "Leash", "target=" + target + " limit=" + leash);
             returnToLoop(self, "targetOutsideLeash");
             return;
         }
@@ -663,11 +702,9 @@ public class transport_site extends script.base_script
         {
             ai_lib.clearPatrolPath(driver);
             setObjVar(self, STAGE, "pursuit");
-            diagnostic(self, "Pursuit", "target=" + target);
         }
         if (previous != target)
         {
-            diagnostic(self, "Target", "previous=" + previous + " target=" + target + " hate=" + crewHate(self, target));
             setObjVar(self, K + "target", target);
         }
         float distance = profileFloat(self, "standoff_distance");
@@ -685,7 +722,7 @@ public class transport_site extends script.base_script
         }
         for (obj_id actor : actors)
         {
-            if (living(actor) && !mounted_sandtrooper.isValidMountedContainment(actor, mount))
+            if (living(actor) && !mounted_rider.isValidMountedContainment(actor, mount))
             {
                 return false;
             }
@@ -721,17 +758,12 @@ public class transport_site extends script.base_script
             obj_id actor = actors[seat];
             if (!living(actor))
             {
-                String reason = !isIdValid(actor) || !exists(actor) ? "missing_actor"
-                        : isDead(actor) ? "dead_actor" : "actor_unavailable";
-                boardRejected(self, actor, mount, seat, reason, "not_tested", "not_attempted", "not_tested", "");
                 continue;
             }
             if (getMountId(actor) == mount)
             {
-                if (!mounted_sandtrooper.isValidMountedContainment(actor, mount))
+                if (!mounted_rider.isValidMountedContainment(actor, mount))
                 {
-                    boardRejected(self, actor, mount, seat, "containment", "not_tested",
-                            "not_attempted", "false", "");
                     if (reboard && reboardNativeStalled(self, seat))
                     {
                         return;
@@ -745,8 +777,6 @@ public class transport_site extends script.base_script
             }
             if (isIdValid(getMountId(actor)))
             {
-                boardRejected(self, actor, mount, seat, "foreign_mount", "not_tested",
-                        "not_attempted", "not_tested", "");
                 retire(self, "foreignMount");
                 return;
             }
@@ -767,18 +797,15 @@ public class transport_site extends script.base_script
             queueClear(actor);
             boolean accepted = false;
             boolean room = false;
-            boolean scope = false;
             utils.setScriptVar(actor, K + "transfer", mount);
             try
             {
-                scope = mounted_sandtrooper.validTransportSeat(actor, mount, true);
                 room = doesMountHaveRoom(mount);
                 accepted = room && mountCreature(actor, mount);
             }
             catch (RuntimeException ex)
             {
-                boardRejected(self, actor, mount, seat, "native_exception", "" + room,
-                        "exception", "" + scope, "exception=" + ex.toString());
+                diagnostic(self, "BoardFailed", "actor=" + actor + " seat=" + seat + " exception=" + ex);
                 throw ex; // Preserve failure semantics; never publish a ready seat.
             }
             finally
@@ -789,14 +816,9 @@ public class transport_site extends script.base_script
             {
                 restoreDeploymentHome(actor);
                 utils.removeScriptVar(self, K + "boardNative." + seat);
-                utils.removeScriptVar(self, K + "boardReject." + seat);
-                diagnostic(self, "Board", "actor=" + actor + " seat=" + seat + " accepted=true"
-                        + " room_result=" + room + " native_result=true scope_valid=" + scope);
             }
             else
             {
-                boardRejected(self, actor, mount, seat, room ? "mount_creature_false" : "no_native_room",
-                        "" + room, room ? "false" : "not_attempted", "" + scope, "");
                 if (reboard && reboardNativeStalled(self, seat))
                 {
                     return;
@@ -809,6 +831,7 @@ public class transport_site extends script.base_script
         }
         if (allAboard(self))
         {
+            diagnostic(self, "BoardComplete", "driver=" + actors[0]);
             depart(self, "reboard".equals(getStringObjVar(self, STAGE)));
         }
     }
@@ -885,8 +908,6 @@ public class transport_site extends script.base_script
         {
             if (utils.getIntScriptVar(self, key + ".fallback") != 0)
             {
-                boardRejected(self, actor, mount, seat, "approach_no_progress", "not_tested",
-                        "not_attempted", "not_tested", "attempts=" + attempts);
                 retire(self, "boardingNoProgress");
                 return;
             }
@@ -902,42 +923,7 @@ public class transport_site extends script.base_script
         location beside = new location(centre);
         beside.x = utils.getFloatScriptVar(self, key + ".tx");
         beside.z = utils.getFloatScriptVar(self, key + ".tz");
-        boardRejected(self, actor, mount, seat, "range", "not_tested", "not_attempted",
-                "not_tested", "path_target=" + beside + " fallback=" + utils.getIntScriptVar(self, key + ".fallback"));
         pathTo(actor, beside); // Cache target until mount movement/fallback, not every actor step.
-    }
-
-    public void boardRejected(obj_id self, obj_id actor, obj_id mount, int seat, String reason,
-            String room, String nativeResult, String scope, String detail) throws InterruptedException
-    {
-        try
-        {
-            String key = K + "boardReject." + seat;
-            String signature = getIntObjVar(self, K + "generation") + ":" + getStringObjVar(self, STAGE) + ":" + reason;
-            if (signature.equals(utils.getStringScriptVar(self, key))
-                    && getCalendarTime() - utils.getIntScriptVar(self, key + ".at") < 5)
-            {
-                return; // Keep the existing 128-record budget useful over the wait.
-            }
-            utils.setScriptVar(self, key, signature);
-            utils.setScriptVar(self, key + ".at", getCalendarTime());
-            boolean present = isIdValid(actor) && exists(actor);
-            boolean mountPresent = isIdValid(mount) && exists(mount);
-            diagnostic(self, "BoardRejected", "actor=" + actor + " seat=" + seat + " accepted=false reason=" + reason
-                    + " room_result=" + room + " native_result=" + nativeResult + " scope_valid=" + scope
-                    + " actor_exists=" + present + " mount_exists=" + mountPresent
-                    + " distance=" + (present && mountPresent ? getDistance(actor, getLocation(mount)) : -1.0f)
-                    + " actor_location=" + (present ? getLocation(actor) : null)
-                    + " mount_location=" + (mountPresent ? getLocation(mount) : null)
-                    + " actual_mount=" + (present ? getMountId(actor) : null)
-                    + " primary_rider=" + (mountPresent ? getRiderId(mount) : null)
-                    + " movement_state=" + (present ? aiGetMovementState(actor) : -1)
-                    + " " + detail);
-        }
-        catch (Exception ignored)
-        {
-            // Do not turn diagnostic failure into a new boarding failure.
-        }
     }
 
     public location[] route(obj_id self) throws InterruptedException
@@ -1004,7 +990,6 @@ public class transport_site extends script.base_script
         setObjVar(self, STAGE, "patrol");
         setMovementWalk(driver); // Stock walk pace, no native speed/transform override.
         ai_lib.setPatrolPath(driver, ordered, 0);
-        diagnostic(self, resuming ? "Resume" : "Depart", "driver=" + driver + " routePoints=" + points.length);
     }
 
     public void beginDeploy(obj_id self) throws InterruptedException
@@ -1046,7 +1031,6 @@ public class transport_site extends script.base_script
         {
             park(self, false);
         }
-        diagnostic(self, "DeployStart", "stop=" + nearest + " nearest_range=" + distance);
     }
 
     public void park(obj_id self, boolean atStop) throws InterruptedException
@@ -1178,7 +1162,6 @@ public class transport_site extends script.base_script
                     rememberDeploymentHome(actor, getLocation(actor));
                 }
             }
-            diagnostic(self, "Exit", "actor=" + actor + " seat=" + seat + " position=" + getLocation(actor));
         }
         return true;
     }
@@ -1337,6 +1320,7 @@ public class transport_site extends script.base_script
                 destroyObject(cd);
             }
             removeObjVar(mount, callable.OBJVAR_CALLABLE_CONTROL_DEVICE);
+            diagnostic(self, "Destroyed", "mount=" + mount);
             destroyObject(mount); // Survivors now belong to existing terminal loss rules.
         }
     }
@@ -1426,6 +1410,7 @@ public class transport_site extends script.base_script
                 destroyObject(cd);
             }
             removeObjVar(mount, callable.OBJVAR_CALLABLE_CONTROL_DEVICE);
+            diagnostic(self, "Destroyed", "mount=" + mount);
             destroyObject(mount);
         }
     }

@@ -3,16 +3,32 @@ package script.systems.npc_mount;
 import script.*;
 import script.library.*;
 
-public class basilisk_rider extends mounted_sandtrooper
+public class basilisk_rider extends mounted_rider
 {
     public static final String WEAPONS = "datatables/npc_mount/mount_weapons.iff";
     public static final String PRESERVED = "npcMountEncounter.preservedVehicle";
     public static final String SHOT = "npcMountEncounter.nextShot.";
-    public static final String VOLLEY_DIAGNOSTICS = "npcMountEncounter.volleyDiagnostics";
-    public static final int VOLLEY_DIAGNOSTIC_LIMIT = 128;
     public static final String ON_FOOT = "npcMountEncounter.onFoot";
     public static final String FOOT_PLACED = "npcMountEncounter.footPlaced";
     public static final String WRECK_MOUNT = "npcMountEncounter.wreckMount";
+
+    public static boolean hasRiderScript(obj_id rider) throws InterruptedException
+    {
+        return hasScript(rider, "systems.npc_mount.basilisk_rider")
+                && "basilisk".equals(getStringObjVar(rider, "npcMountEncounter.kind"));
+    }
+
+    public static boolean isBasiliskVehicle(obj_id rider, obj_id mount) throws InterruptedException
+    {
+        return isIdValid(rider) && exists(rider) && !isPlayer(rider)
+                && hasRiderScript(rider)
+                && isIdValid(mount) && exists(mount)
+                && "object/mobile/vehicle/basilisk_war_droid.iff".equals(getTemplateName(mount))
+                && getObjIdObjVar(mount, OBJVAR_AUXILIARY_OWNER) == rider
+                && ROLE_MOUNT.equals(getStringObjVar(mount, OBJVAR_AUXILIARY_ROLE))
+                && (getObjIdObjVar(rider, OBJVAR_MOUNT) == mount
+                    || getObjIdObjVar(rider, "npcMountEncounter.preservedVehicle") == mount);
+    }
 
     public int OnAttach(obj_id self) throws InterruptedException
     {
@@ -78,7 +94,7 @@ public class basilisk_rider extends mounted_sandtrooper
         {
             return failSetup(self, "basiliskTemplate", SETUP_ABORT);
         }
-        // Reuse the scout/stock vehicle path: linked control device, native
+        // Reuse the stock vehicle path: linked control device, native
         // conversion, then vehicle stats, followed by the staged mount/validate.
         // The old basilisk adapter wrote PREPARED without setting C_mount.
         // Check native state as well so that stale marker cannot skip conversion.
@@ -164,52 +180,6 @@ public class basilisk_rider extends mounted_sandtrooper
                 ? anchor : null;
     }
 
-    // Requested test diagnostics only: no timer, no persistent budget, no combat
-    // decisions depend on logging. The final permitted record names the cap.
-    public void volleyDiagnostic(obj_id self, obj_id target, String id, int row, String phase,
-            boolean accepted, String reason, String queueResult, obj_id anchor, String projectileResult) throws InterruptedException
-    {
-        try
-        {
-            int count = utils.getIntScriptVar(self, VOLLEY_DIAGNOSTICS);
-            if (count >= VOLLEY_DIAGNOSTIC_LIMIT)
-            {
-                return;
-            }
-            utils.setScriptVar(self, VOLLEY_DIAGNOSTICS, count + 1);
-            String hardpoints = "";
-            String templates = "";
-            for (int barrel = 0; row >= 0 && barrel < dataTableGetNumRows(WEAPONS); barrel++)
-            {
-                if (id.equals(dataTableGetString(WEAPONS, barrel, "weapon_id")))
-                {
-                    hardpoints += (hardpoints.length() == 0 ? "" : ",") + dataTableGetString(WEAPONS, barrel, "origin_hardpoint");
-                    String template = dataTableGetString(WEAPONS, barrel, "projectile_template");
-                    if (templates.indexOf(template) < 0)
-                    {
-                        templates += (templates.length() == 0 ? "" : ",") + template;
-                    }
-                }
-            }
-            if ("queue".equals(phase))
-            {
-                anchor = projectileAnchor(self);
-            }
-            squad_monitor.event(getObjIdObjVar(self, "npcMountEncounter.owner"), "basiliskVolley",
-                    "rider=" + self + " mount=" + getRecordedMount(self) + " target=" + target
-                    + " weapon_id=" + id + " command=" + (row >= 0 ? dataTableGetString(WEAPONS, row, "command") : "none")
-                    + " phase=" + phase + " accepted=" + accepted + " reason=" + reason
-                    + " queue_result=" + queueResult + " hardpoints=" + hardpoints
-                    + " projectile_template=" + templates + " anchor_found=" + isIdValid(anchor) + " anchor_player=" + anchor
-                    + " projectile_result=" + projectileResult + " diagnostic=" + (count + 1) + "/" + VOLLEY_DIAGNOSTIC_LIMIT
-                    + (count + 1 == VOLLEY_DIAGNOSTIC_LIMIT ? " limit_reached=true" : ""));
-        }
-        catch (Exception ignored)
-        {
-            // An unavailable logger must not reject damage, queueing or playback.
-        }
-    }
-
     public void attack(obj_id target) throws InterruptedException
     {
         obj_id self = getSelf();
@@ -225,7 +195,6 @@ public class basilisk_rider extends mounted_sandtrooper
             String reason = row < 0 ? "weapon_data" : fireRejection(self, target);
             if (reason.length() > 0)
             {
-                volleyDiagnostic(self, target, id, row, "queue", false, reason, "not_queued", null, "not_attempted");
                 if (row < 0)
                 {
                     continue;
@@ -234,14 +203,11 @@ public class basilisk_rider extends mounted_sandtrooper
             }
             if (!ready(self, row))
             {
-                volleyDiagnostic(self, target, id, row, "queue", false, "cooldown", "not_queued", null, "not_attempted");
                 continue;
             }
             faceTo(self, target);
-            boolean queued = queueCommand(self, getStringCrc(dataTableGetString(WEAPONS, row, "command").toLowerCase()),
+            queueCommand(self, getStringCrc(dataTableGetString(WEAPONS, row, "command").toLowerCase()),
                     target, "", COMMAND_PRIORITY_DEFAULT);
-            volleyDiagnostic(self, target, id, row, "queue", queued, "command_queue", "" + queued, null,
-                    queued ? "pending_dispatch" : "not_attempted");
             return;
         }
     }
@@ -253,7 +219,7 @@ public class basilisk_rider extends mounted_sandtrooper
             super.move(target);
             return;
         }
-        // Stationary test encounter: do not chase or retreat with the vehicle.
+        // Stationary encounter: do not chase or retreat with the vehicle.
         if (isIdValid(target) && exists(target))
         {
             faceTo(getSelf(), target);
@@ -276,7 +242,6 @@ public class basilisk_rider extends mounted_sandtrooper
         String rejection = row < 0 ? "weapon_data" : fireRejection(self, target);
         if (rejection.length() > 0)
         {
-            volleyDiagnostic(self, target, id, row, "dispatch", false, rejection, "dispatched", null, "not_attempted");
             return SCRIPT_OVERRIDE;
         }
         String group = dataTableGetString(WEAPONS, row, "cooldown_group");
@@ -284,12 +249,10 @@ public class basilisk_rider extends mounted_sandtrooper
         // The accepted-shot fence also rejects duplicate queued callbacks.
         if (getGameTime() < utils.getFloatScriptVar(self, SHOT + group))
         {
-            volleyDiagnostic(self, target, id, row, "dispatch", false, "cooldown", "dispatched", null, "not_attempted");
             return SCRIPT_OVERRIDE;
         }
         if (!combatStandardAction(dataTableGetString(WEAPONS, row, "combat_action"), self, target, params, "", ""))
         {
-            volleyDiagnostic(self, target, id, row, "dispatch", false, "combat_action", "dispatched", null, "not_attempted");
             return SCRIPT_OVERRIDE;
         }
         utils.setScriptVar(self, SHOT + group, getGameTime() + dataTableGetFloat(WEAPONS, row, "cooldown_seconds"));
@@ -299,29 +262,23 @@ public class basilisk_rider extends mounted_sandtrooper
         {
             // A synchronous rider death/dismount must not emit a late bolt.
             // A killing hit is still a shot: target death alone must not hide it.
-            volleyDiagnostic(self, target, id, row, "dispatch", true, "state_after_action", "dispatched", null, "not_attempted");
             return SCRIPT_CONTINUE;
         }
         obj_id mount = getRecordedMount(self);
         obj_id anchor = projectileAnchor(self);
         if (!isIdValid(anchor))
         {
-            volleyDiagnostic(self, target, id, row, "dispatch", true, "no_anchor", "dispatched", null, "not_attempted");
             return SCRIPT_CONTINUE; // Damage does not depend on a spectator.
         }
-        String projectileResult = "";
         for (int barrel = 0; barrel < dataTableGetNumRows(WEAPONS); barrel++)
         {
             if (id.equals(dataTableGetString(WEAPONS, barrel, "weapon_id")))
             {
-                boolean sent = createClientProjectileObjectToObject(anchor, dataTableGetString(WEAPONS, barrel, "projectile_template"),
+                createClientProjectileObjectToObject(anchor, dataTableGetString(WEAPONS, barrel, "projectile_template"),
                         mount, dataTableGetString(WEAPONS, barrel, "origin_hardpoint"), target, "root",
                         dataTableGetFloat(WEAPONS, barrel, "projectile_speed"), 3.0f, false, 0, 0, 0, 0);
-                projectileResult += (projectileResult.length() == 0 ? "" : ",")
-                        + dataTableGetString(WEAPONS, barrel, "origin_hardpoint") + ":" + sent;
             }
         }
-        volleyDiagnostic(self, target, id, row, "dispatch", true, "combat_action", "dispatched", anchor, projectileResult);
         return SCRIPT_CONTINUE;
     }
 

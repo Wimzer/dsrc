@@ -24,8 +24,8 @@ public class mount_candidate extends auxiliary_support
 
     public int OnInitialize(obj_id self) throws InterruptedException
     {
-        obj_id rider = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
-        if (hasObjVar(self, WRECK) || (mounted_sandtrooper.isBasiliskVehicle(rider, self) && isDisabled(self)))
+        obj_id rider = getObjIdObjVar(self, mounted_rider.OBJVAR_AUXILIARY_OWNER);
+        if (hasObjVar(self, WRECK) || (basilisk_rider.isBasiliskVehicle(rider, self) && isDisabled(self)))
         {
             return OnObjectDisabled(self, getObjIdObjVar(self, "npcMountEncounter.wreckAttacker"));
         }
@@ -90,6 +90,7 @@ public class mount_candidate extends auxiliary_support
         }
         if (exists(self))
         {
+            squad_monitor.event(site, "encounterVehicleDestroyed", "mount=" + self);
             destroyObject(self);
         }
     }
@@ -127,10 +128,10 @@ public class mount_candidate extends auxiliary_support
 
     public void retaliate(obj_id self, obj_id attacker) throws InterruptedException
     {
-        obj_id rider = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
-        if (mounted_sandtrooper.isBasiliskVehicle(rider, self) && !isDead(rider)
+        obj_id rider = getObjIdObjVar(self, mounted_rider.OBJVAR_AUXILIARY_OWNER);
+        if (basilisk_rider.isBasiliskVehicle(rider, self) && !isDead(rider)
                 && !ai_lib.isIncapacitated(rider) && !hasObjVar(self, WRECK)
-                && !hasObjVar(rider, mounted_sandtrooper.OBJVAR_RETIRED)
+                && !hasObjVar(rider, mounted_rider.OBJVAR_RETIRED)
                 && getMountId(rider) == self && getRiderId(self) == rider
                 && isIdValid(attacker) && exists(attacker) && !isDead(attacker) && pvpCanAttack(rider, attacker))
         {
@@ -147,8 +148,8 @@ public class mount_candidate extends auxiliary_support
 
     public int OnObjectDisabled(obj_id self, obj_id killer) throws InterruptedException
     {
-        obj_id rider = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
-        if (!mounted_sandtrooper.isBasiliskVehicle(rider, self) && !hasObjVar(self, WRECK))
+        obj_id rider = getObjIdObjVar(self, mounted_rider.OBJVAR_AUXILIARY_OWNER);
+        if (!basilisk_rider.isBasiliskVehicle(rider, self) && !hasObjVar(self, WRECK))
         {
             return SCRIPT_CONTINUE; // Ordinary mount/vehicle behavior unchanged.
         }
@@ -202,7 +203,7 @@ public class mount_candidate extends auxiliary_support
         {
             return SCRIPT_CONTINUE;
         }
-        obj_id rider = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
+        obj_id rider = getObjIdObjVar(self, mounted_rider.OBJVAR_AUXILIARY_OWNER);
         if (isIdValid(rider) && exists(rider) && !isDead(rider) && !ai_lib.isIncapacitated(rider)
                 && (!hasObjVar(rider, "npcMountEncounter.onFoot") || getMountId(rider) == self
                     || !hasObjVar(rider, "npcMountEncounter.footPlaced")))
@@ -220,9 +221,9 @@ public class mount_candidate extends auxiliary_support
         // Also reclaim it if the rider disappeared before that transition.
         obj_id cd = getObjIdObjVar(self, "npcMountEncounter.wreckDevice");
         if (isIdValid(cd) && exists(cd)
-                && getObjIdObjVar(cd, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER) == rider
-                && mounted_sandtrooper.ROLE_CONTROL_DEVICE.equals(
-                    getStringObjVar(cd, mounted_sandtrooper.OBJVAR_AUXILIARY_ROLE)))
+                && getObjIdObjVar(cd, mounted_rider.OBJVAR_AUXILIARY_OWNER) == rider
+                && mounted_rider.ROLE_CONTROL_DEVICE.equals(
+                    getStringObjVar(cd, mounted_rider.OBJVAR_AUXILIARY_ROLE)))
         {
             callable.setCDCallable(cd, null);
             destroyObject(cd);
@@ -233,18 +234,17 @@ public class mount_candidate extends auxiliary_support
 
     public void prepareCandidate(obj_id self) throws InterruptedException
     {
-        if (!mounted_sandtrooper.isFromSpawner(self, mounted_sandtrooper.getMountSpawner(self)))
+        if (!mounted_rider.isFromSpawner(self, mounted_rider.getMountSpawner(self)))
         {
             return;
         }
-        setObjVar(self, mounted_sandtrooper.OBJVAR_SPAWNER, mounted_sandtrooper.getMountSpawner(self));
-        squad_monitor.prepareMember(self);
-        obj_id owner = getObjIdObjVar(self, mounted_sandtrooper.OBJVAR_AUXILIARY_OWNER);
+        setObjVar(self, mounted_rider.OBJVAR_SPAWNER, mounted_rider.getMountSpawner(self));
+        obj_id owner = getObjIdObjVar(self, mounted_rider.OBJVAR_AUXILIARY_OWNER);
         if (squad_binding.siteMember(owner))
         {
             squad_monitor.applyPatrolView(self);
         }
-        boolean basilisk = mounted_sandtrooper.isBasiliskVehicle(owner, self);
+        boolean basilisk = basilisk_rider.isBasiliskVehicle(owner, self);
         if (basilisk)
         {
             // The encounter owns lifetime; do not run the player vehicle's
@@ -280,23 +280,23 @@ public class mount_candidate extends auxiliary_support
 
     public int announceMountCandidate(obj_id self, dictionary params) throws InterruptedException
     {
-        if (!mounted_sandtrooper.isMountCandidate(self))
+        if (!mounted_rider.isMountCandidate(self))
         {
             return SCRIPT_CONTINUE;
         }
-        announceToRiders(self, "systems.npc_mount.mounted_sandtrooper");
+        announceToRiders(self, "systems.npc_mount.mounted_rider");
         announceToRiders(self, "systems.npc_mount.basilisk_rider");
         return SCRIPT_CONTINUE;
     }
 
     public void announceToRiders(obj_id self, String riderScript) throws InterruptedException
     {
-        obj_id[] riders = getAllObjectsWithScript(getLocation(self), mounted_sandtrooper.PAIR_SEARCH_RADIUS, riderScript);
+        obj_id[] riders = getAllObjectsWithScript(getLocation(self), mounted_rider.PAIR_SEARCH_RADIUS, riderScript);
         if (riders != null)
         {
             for (obj_id rider : riders)
             {
-                if (!isPlayer(rider) && !isDead(rider) && mounted_sandtrooper.isFromSpawner(rider, mounted_sandtrooper.getRiderSpawner(rider)))
+                if (!isPlayer(rider) && !isDead(rider) && mounted_rider.isFromSpawner(rider, mounted_rider.getRiderSpawner(rider)))
                 {
                     dictionary ready = new dictionary();
                     ready.put("mount", self);

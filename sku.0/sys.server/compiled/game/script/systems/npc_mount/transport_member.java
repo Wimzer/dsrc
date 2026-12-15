@@ -79,7 +79,7 @@ public class transport_member extends script.ai.creature_combat
             {
                 // Reuse the existing server-only mounted command and stock
                 // rangedShot action. Never also queue a foot/default attack.
-                queueCommand(self, getStringCrc(mounted_sandtrooper.COMMAND_NPC_MOUNTED_SHOT.toLowerCase()),
+                queueCommand(self, getStringCrc(mounted_rider.COMMAND_NPC_MOUNTED_SHOT.toLowerCase()),
                         target, "", COMMAND_PRIORITY_DEFAULT);
             }
             return;
@@ -149,7 +149,7 @@ public class transport_member extends script.ai.creature_combat
         if (!transport_site.parkedDriver(self) || !("deploy".equals(stage) || "combat".equals(stage))
                 || !ai_lib.isInCombat(self) || aiIsTethered(self) || !transport_site.living(target)
                 || !pvpCanAttack(self, target) || !driverWeapon(self)
-                || combat.canPerformAction(mounted_sandtrooper.ACTION_RANGED_SHOT, self) != combat.ACTION_SUCCESS)
+                || combat.canPerformAction(mounted_rider.ACTION_RANGED_SHOT, self) != combat.ACTION_SUCCESS)
         {
             return false;
         }
@@ -169,7 +169,7 @@ public class transport_member extends script.ai.creature_combat
                 || aiIsTethered(self) || !transport_site.living(target) || !pvpCanAttack(self, target)
                 || !isIdValid(weapon) || !exists(weapon)
                 || combat.getWeaponCategory(getWeaponType(weapon)) != combat.RANGED_WEAPON
-                || combat.canPerformAction(mounted_sandtrooper.ACTION_RANGED_SHOT, self) != combat.ACTION_SUCCESS)
+                || combat.canPerformAction(mounted_rider.ACTION_RANGED_SHOT, self) != combat.ACTION_SUCCESS)
         {
             return false;
         }
@@ -185,7 +185,7 @@ public class transport_member extends script.ai.creature_combat
         {
             return SCRIPT_OVERRIDE;
         }
-        if (!combatStandardAction(mounted_sandtrooper.ACTION_RANGED_SHOT, self, target, params, "", ""))
+        if (!combatStandardAction(mounted_rider.ACTION_RANGED_SHOT, self, target, params, "", ""))
         {
             return SCRIPT_OVERRIDE;
         }
@@ -218,13 +218,6 @@ public class transport_member extends script.ai.creature_combat
             createClientProjectileObjectToObject(anchor,
                     projectile, mount, hardpoint, target, "root",
                     dataTableGetFloat(transport_site.PROFILES, row, "projectile_speed"), 3.0f, false, 0, 0, 0, 0);
-        }
-        int shots = utils.getIntScriptVar(self, transport_site.K + "shotLogs");
-        if (shots < 4)
-        {
-            utils.setScriptVar(self, transport_site.K + "shotLogs", shots + 1);
-            transport_site.diagnostic(site, "Shot", "actor=" + self
-                    + " seat=" + getIntObjVar(self, transport_site.K + "seat") + " target=" + target);
         }
         return SCRIPT_CONTINUE; // A missing spectator never cancels normal damage.
     }
