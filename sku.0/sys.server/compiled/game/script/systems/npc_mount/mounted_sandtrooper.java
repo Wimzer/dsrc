@@ -736,14 +736,15 @@ public class mounted_sandtrooper extends script.ai.creature_combat
         String key = "npcMountTransport.";
         if (!isIdValid(rider) || !exists(rider) || isPlayer(rider) || isDead(rider)
                 || ai_lib.isIncapacitated(rider) || !hasScript(rider, "systems.npc_mount.transport_member")
-                || !isIdValid(mount) || !exists(mount) || isDead(mount)
-                || !"object/mobile/vehicle/tcg_military_transport.iff".equals(getTemplateName(mount)))
+                || !isIdValid(mount) || !exists(mount) || isDead(mount))
         {
             return false;
         }
         obj_id site = getObjIdObjVar(rider, key + "owner");
         if (!isIdValid(site) || !exists(site) || !hasScript(site, "systems.npc_mount.encounter_site")
                 || !hasScript(site, "systems.npc_mount.transport_site")
+                || !hasObjVar(site, key + "vehicleTemplate")
+                || !getTemplateName(mount).equals(getStringObjVar(site, key + "vehicleTemplate"))
                 || getObjIdObjVar(site, key + "mount") != mount
                 || getObjIdObjVar(mount, key + "owner") != site
                 || getIntObjVar(site, key + "generation") <= 0

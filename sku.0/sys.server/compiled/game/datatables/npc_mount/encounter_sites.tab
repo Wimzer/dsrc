@@ -1,6 +1,6 @@
 site	spawner	enabled	kind	planet	x	y	z	yaw	rider_creature	level	mount_template	device_template	respawn_seconds	note	invulnerable
 s	s	i	s	s	f	f	f	f	s	i	s	s	i	s	s
 theed_basilisk_test	1095733	1	basilisk	naboo	-4830.0	6.0	4132.0	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	THEED_STARPORT_ARRIVAL_FACING_NORTH_WEST	none
-theed_transport_test	1095734	1	transport	naboo	-4949.117	6.0	4092.646	141.339	imperial_trooper	0	object/mobile/vehicle/tcg_military_transport.iff	object/intangible/vehicle/tcg_military_transport_pcd.iff	180	DRIVER_AND_SEVEN_STORMTROOPERS_APPROVED_LOOP	none
+theed_laat_forecourt	1095734	1	transport	naboo	-4946.363	6.0	4094.863	161.939878	imperial_trooper	0	object/mobile/vehicle/tcg_republic_gunship.iff	object/intangible/vehicle/tcg_republic_gunship_pcd.iff	180	REVIEW_34_APPROVED_20261214_43_POINTS_189095MM_SEVEN_PASSENGERS_DRIVER_STAYS	none
 theed_basilisk_droid_protected	1095735	1	basilisk	naboo	-4845.631	6.0	4117.975	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	DROID_NOT_ATTACKABLE_KILL_THE_RIDER	vehicle
 theed_basilisk_rider_protected	1095736	1	basilisk	naboo	-4838.932	6.0	4123.986	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	RIDER_NOT_ATTACKABLE_DESTROY_THE_DROID	rider

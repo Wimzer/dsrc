@@ -13,6 +13,7 @@ public class transport_member extends script.ai.creature_combat
         }
         ai_lib.setDefaultCalmBehavior(self, ai_lib.BEHAVIOR_SENTINEL);
         transport_site.applyDeploymentHome(self);
+        driverWeapon(self);
         return SCRIPT_CONTINUE;
     }
 
@@ -43,7 +44,9 @@ public class transport_member extends script.ai.creature_combat
     {
         transport_site.applyDeploymentHome(self);
         attacked(self, getHateTarget(self));
-        return super.OnEnteredCombat(self);
+        int result = super.OnEnteredCombat(self);
+        driverWeapon(self);
+        return result;
     }
 
     public int OnExitedCombat(obj_id self) throws InterruptedException
@@ -60,12 +63,123 @@ public class transport_member extends script.ai.creature_combat
 
     public void attack(obj_id target) throws InterruptedException
     {
-        if (isIdValid(getMountId(getSelf())))
+        obj_id self = getSelf();
+        if (isIdValid(getMountId(self)))
         {
-            attacked(getSelf(), target);
-            return; // This transport has no mounted guns.
+            attacked(self, target);
+            if (canFirePistol(self, target)
+                    && getCooldownTimeLeft(self, getStringCrc("defaultattack")) <= 0.0f
+                    && getGameTime() >= utils.getFloatScriptVar(self, transport_site.K + "nextShot"))
+            {
+                // Reuse the existing server-only mounted command and stock
+                // rangedShot action. Never also queue a foot/default attack.
+                queueCommand(self, getStringCrc(mounted_sandtrooper.COMMAND_NPC_MOUNTED_SHOT.toLowerCase()),
+                        target, "", COMMAND_PRIORITY_DEFAULT);
+            }
+            return;
         }
+        driverWeapon(self);
         super.attack(target);
+    }
+
+    public boolean driverWeapon(obj_id self) throws InterruptedException
+    {
+        obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
+        if (!transport_site.member(site, self) || getIntObjVar(self, transport_site.K + "seat") != 0
+                || !transport_site.living(self))
+        {
+            return false;
+        }
+        obj_id pistol = getObjIdObjVar(self, transport_site.K + "pistol");
+        if (!isIdValid(pistol) || !exists(pistol))
+        {
+            int row = transport_site.profile(site);
+            if (row < 0)
+            {
+                return false;
+            }
+            obj_id stock = aiGetSecondaryWeapon(self);
+            if (!isIdValid(stock) || !exists(stock))
+            {
+                return false;
+            }
+            pistol = createObject(dataTableGetString(transport_site.PROFILES, row, "driver_weapon"),
+                    utils.getInventoryContainer(self), "");
+            if (!isIdValid(pistol))
+            {
+                return false;
+            }
+            // Preserve the stock imperial_trooper's level-scaled secondary
+            // damage/speed, rather than giving an NPC player-crafted damage.
+            dictionary data = weapons.getWeaponDat(pistol);
+            if (data != null)
+            {
+                weapons.setWeaponAttributes(pistol, data, 1.0f);
+            }
+            setWeaponAttackSpeed(pistol, getWeaponAttackSpeed(stock));
+            setWeaponMinDamage(pistol, getWeaponMinDamage(stock));
+            setWeaponMaxDamage(pistol, getWeaponMaxDamage(stock));
+            weapons.setWeaponData(pistol);
+            setObjVar(pistol, "isCreatureWeapon", 1);
+            utils.setScriptVar(pistol, "isCreatureWeapon", 1);
+            setObjVar(self, transport_site.K + "pistol", pistol);
+        }
+        if (getCurrentWeapon(self) != pistol)
+        {
+            aiUnEquipWeapons(self);
+            if (!equip(pistol, self) || !setCurrentWeapon(self, pistol))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public boolean canFirePistol(obj_id self, obj_id target) throws InterruptedException
+    {
+        obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
+        String stage = getStringObjVar(site, transport_site.STAGE);
+        if (!transport_site.parkedDriver(self) || !("deploy".equals(stage) || "combat".equals(stage))
+                || !ai_lib.isInCombat(self) || aiIsTethered(self) || !transport_site.living(target)
+                || !pvpCanAttack(self, target) || !driverWeapon(self)
+                || combat.canPerformAction(mounted_sandtrooper.ACTION_RANGED_SHOT, self) != combat.ACTION_SUCCESS)
+        {
+            return false;
+        }
+        range_info range = aiGetWeaponRangeInfo(getCurrentWeapon(self));
+        return getDistance(self, target) < range.maxRange && canSee(self, target);
+    }
+
+    public int npcMountedShot(obj_id self, obj_id target, String params, float defaultTime) throws InterruptedException
+    {
+        if (!canFirePistol(self, target)
+                || getGameTime() < utils.getFloatScriptVar(self, transport_site.K + "nextShot"))
+        {
+            return SCRIPT_OVERRIDE;
+        }
+        if (!combatStandardAction(mounted_sandtrooper.ACTION_RANGED_SHOT, self, target, params, "", ""))
+        {
+            return SCRIPT_OVERRIDE;
+        }
+        // Existing command defaultTime is one second; reject duplicate queued
+        // dispatches without issuing another damage action or another bolt.
+        utils.setScriptVar(self, transport_site.K + "nextShot", getGameTime() + 1.0f);
+        if (!transport_site.parkedDriver(self) || !exists(target))
+        {
+            return SCRIPT_CONTINUE; // Synchronous driver death/detach: no late bolt.
+        }
+        obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
+        obj_id mount = getObjIdObjVar(site, transport_site.MOUNT);
+        obj_id anchor = getClosestPlayer(getLocation(mount));
+        if (isIdValid(anchor) && exists(anchor) && isPlayer(anchor) && getDistance(mount, anchor) <= 128.0f)
+        {
+            int row = transport_site.profile(site);
+            createClientProjectileObjectToObject(anchor,
+                    dataTableGetString(transport_site.PROFILES, row, "projectile_template"), mount,
+                    dataTableGetString(transport_site.PROFILES, row, "driver_hardpoint"), target, "root",
+                    dataTableGetFloat(transport_site.PROFILES, row, "projectile_speed"), 3.0f, false, 0, 0, 0, 0);
+        }
+        return SCRIPT_CONTINUE; // A missing spectator never cancels normal damage.
     }
 
     public void move(obj_id target) throws InterruptedException

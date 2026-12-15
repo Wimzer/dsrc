@@ -65,7 +65,7 @@ lookup/grievous_wheel_bike	2	appearance/grievous_wheel_bike.sat	clientdata/vehic
 lookup/speeder_ric_920	2	appearance/ric_920_speeder.sat	clientdata/vehicle/speeder_ric_920.cdf
 lookup/a1_deluxe_floater	2	appearance/a1_deluxe_floater.apt	clientdata/vehicle/a1_deluxe_floater.cdf
 lookup/hk47_jetpack	1	appearance/jetpack_hk47_tcg.apt	clientdata/vehicle/tcg_hk47_jetpack.cdf
-lookup/tcg_military_transport	8	appearance/enclosed_military_vehicle.apt	clientdata/vehicle/tcg_military_transport.cdf
+lookup/tcg_military_transport	11	appearance/enclosed_military_vehicle.apt	clientdata/vehicle/tcg_military_transport.cdf
 lookup/tcg_at_pt_walker	1	appearance/atpt.sat	clientdata/vehicle/tcg_at_pt.cdf
-lookup/tcg_republic_gunship	11	appearance/republic_gunship.apt	clientdata/vehicle/tcg_republic_gunship.cdf
+lookup/tcg_republic_gunship	8	appearance/republic_gunship.apt	clientdata/vehicle/tcg_republic_gunship.cdf
 lookup/tcg_8_single_pod_airspeeder	1	appearance/single_pod_airspeeder.sat	clientdata/vehicle/single_pod_airspeeder.cdf

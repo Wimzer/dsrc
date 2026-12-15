@@ -28,7 +28,26 @@ public class transport_vehicle extends script.base_script
             destroyObject(self);
             return SCRIPT_CONTINUE;
         }
-        return OnAttach(self);
+        int result = OnAttach(self);
+        if (isDisabled(self) || hasObjVar(self, transport_site.WRECK))
+        {
+            OnObjectDisabled(self, getObjIdObjVar(self, transport_site.K + "wreckAttacker"));
+        }
+        return result;
+    }
+
+    public int OnObjectDisabled(obj_id self, obj_id killer) throws InterruptedException
+    {
+        obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
+        if (isIdValid(site) && exists(site) && transport_site.owned(site, self)
+                && getObjIdObjVar(site, transport_site.MOUNT) == self)
+        {
+            dictionary d = new dictionary();
+            d.put("mount", self);
+            d.put("attacker", killer);
+            messageTo(site, "transportVehicleDisabled", d, 0.0f, true);
+        }
+        return SCRIPT_CONTINUE;
     }
 
     public int OnObjectDamaged(obj_id self, obj_id attacker, obj_id weapon, int damage) throws InterruptedException
