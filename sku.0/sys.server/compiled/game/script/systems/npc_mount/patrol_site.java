@@ -253,6 +253,11 @@ public class patrol_site extends squad_coordinator
                 : create.createNpc(creature, template.substring("object/mobile/".length()), at, -1);
         if (isIdValid(actor))
         {
+            if (!actor_ai.install(actor))
+            {
+                destroyObject(actor);
+                return obj_id.NULL_ID;
+            }
             create.addDestroyMessage(actor, "siteDestroyed", 3, self);
             setObjVar(actor, "SENTINEL", 1);
             ai_lib.setDefaultCalmBehavior(actor, ai_lib.BEHAVIOR_SENTINEL);

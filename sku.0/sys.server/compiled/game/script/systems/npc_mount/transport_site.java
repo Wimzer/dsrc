@@ -358,6 +358,11 @@ public class transport_site extends script.base_script
                 retire(self, "occupantSpawn");
                 return false;
             }
+            if (!actor_ai.install(actors[seat]))
+            {
+                retire(self, "occupantAi");
+                return false;
+            }
             bind(self, actors[seat]);
             setObjVar(actors[seat], K + "seat", seat);
             if (seat == 0)

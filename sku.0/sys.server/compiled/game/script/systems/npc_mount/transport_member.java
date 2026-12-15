@@ -5,7 +5,7 @@ import script.combat_engine.combat_data;
 import script.combat_engine.weapon_data;
 import script.library.*;
 
-public class transport_member extends script.ai.creature_combat
+public class transport_member extends seated_combat
 {
     public int OnAttach(obj_id self) throws InterruptedException
     {
@@ -57,13 +57,6 @@ public class transport_member extends script.ai.creature_combat
     {
         transport_site.applyDeploymentHome(self);
         return super.OnExitedCombat(self);
-    }
-
-    public boolean allowCombatHomeReturn(obj_id self) throws InterruptedException
-    {
-        // Same native-containment exception as boarding/radial validation:
-        // roster, generation, NPC, actual mount, primary rider and paired CD.
-        return !transport_site.seatedStayAboard(self);
     }
 
     public int OnDefenderCombatAction(obj_id self, obj_id attacker, obj_id weapon, int result) throws InterruptedException

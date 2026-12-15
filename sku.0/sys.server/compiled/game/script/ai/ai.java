@@ -439,9 +439,7 @@ public class ai extends script.base_script
                                 }
                                 else 
                                 {
-                                    // Site patrols acquire faction enemies, not every
-                                    // neutral animal/thug nominated by town-guard AI.
-                                    if (ai_lib.isAnimal(breacher) && !script.systems.npc_mount.squad_binding.siteMember(self))
+                                    if (ai_lib.isAnimal(breacher))
                                     {
                                         String creatureType = getStringObjVar(self, "creature_type");
                                         if (creatureType.startsWith("gcw_city"))
@@ -459,7 +457,7 @@ public class ai extends script.base_script
                                         LOGC(aiLoggingEnabled(self), "debug_ai", "ai::OnTriggerVolumeEntered(" + volumeName + ") guard: AI breacher is a threat (factional enemy)");
                                         aggro = true;
                                     }
-                                    else if (hasAttributeAttained(breacher, attrib.THUG) && !script.systems.npc_mount.squad_binding.siteMember(self))
+                                    else if (hasAttributeAttained(breacher, attrib.THUG))
                                     {
                                         LOGC(aiLoggingEnabled(self), "debug_ai", "ai::OnTriggerVolumeEntered(" + volumeName + ") guard: AI breacher is a threat (thug)");
                                         aggro = true;
@@ -771,10 +769,7 @@ public class ai extends script.base_script
                     }
                 }
             }
-            // Preserve ordinary faction/social-group defense for site patrols;
-            // do not join unrelated fights merely because an attacker is an
-            // animal/thug. Direct incoming attacks keep their stock combat path.
-            else if (aiIsGuard(self) && !script.systems.npc_mount.squad_binding.siteMember(self))
+            else if (aiIsGuard(self))
             {
                 boolean assistDefender = false;
                 final String defenderFaction = factions.getFaction(defender);
@@ -1366,8 +1361,7 @@ public class ai extends script.base_script
         {
             wontEnter = true;
         }
-        if (!permissionsIsAllowed(destContainer, self)
-                && !script.systems.npc_mount.mounted_rider.isMountTransferAllowed(self, destContainer, transferer))
+        if (!permissionsIsAllowed(destContainer, self))
         {
             wontEnter = true;
         }
@@ -1780,10 +1774,6 @@ public class ai extends script.base_script
         }
         obj_id myContainer = getContainedBy(self);
         if (!isIdValid(myContainer))
-        {
-            return SCRIPT_CONTINUE;
-        }
-        if (script.systems.npc_mount.mounted_rider.isValidMountedContainment(self, myContainer))
         {
             return SCRIPT_CONTINUE;
         }

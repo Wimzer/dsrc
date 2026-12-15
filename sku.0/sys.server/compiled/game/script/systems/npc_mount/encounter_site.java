@@ -120,6 +120,11 @@ public class encounter_site extends script.base_script
         {
             return SCRIPT_CONTINUE;
         }
+        if (!actor_ai.install(rider))
+        {
+            destroyObject(rider);
+            return SCRIPT_CONTINUE;
+        }
         // Raw vehicle template: do not initialize it from the creature basilisk row.
         obj_id mount = createObject(dataTableGetString(TABLE, row, "mount_template"), at);
         if (!isIdValid(mount))
