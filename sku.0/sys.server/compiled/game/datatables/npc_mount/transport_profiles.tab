@@ -1,2 +1,0 @@
-mount_template	driver_weapon	projectile_template	driver_hardpoint	projectile_speed	footprint_width	footprint_length	footprint_height	min_x	max_x	min_y	max_y	min_z	max_z	approach_radius	wreck_radius	note
-s	s	s	s	f	f	f	f	f	f	f	f	f	f	f	f	s
