@@ -87,9 +87,21 @@ public class mounted_attacks extends script.base_script
         return !isPlayer(actor) && ("shot".equals(mode) || "specials".equals(mode));
     }
 
-    public static boolean stowPersonalWeapon(obj_id actor) throws InterruptedException
+    public static boolean clearMountedPersonalLookAt(obj_id actor) throws InterruptedException
     {
         if (!isPlayer(actor) && isIdValid(getMountId(actor)) && "none".equals(mode(actor)))
+        {
+            // Native hate still aims the mount/vehicle. This is only the
+            // humanoid's replicated personal combat-animation target.
+            setLookAtTarget(actor, null);
+            return true;
+        }
+        return false;
+    }
+
+    public static boolean stowPersonalWeapon(obj_id actor) throws InterruptedException
+    {
+        if (clearMountedPersonalLookAt(actor))
         {
             // Native unequip returns the carried weapon to inventory and makes
             // the invisible default weapon current. Keep both AI weapon records.

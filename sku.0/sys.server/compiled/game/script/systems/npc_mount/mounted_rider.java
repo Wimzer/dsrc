@@ -780,6 +780,13 @@ public class mounted_rider extends script.ai.creature_combat
         return getObjIdObjVar(rider, OBJVAR_CONTROL_DEVICE);
     }
 
+    public int OnHateTargetChanged(obj_id self, obj_id target) throws InterruptedException
+    {
+        int result = super.OnHateTargetChanged(self, target);
+        mounted_attacks.clearMountedPersonalLookAt(self);
+        return result;
+    }
+
     public void selectWeapon(obj_id target) throws InterruptedException
     {
         if (!mounted_attacks.stowPersonalWeapon(getSelf()))

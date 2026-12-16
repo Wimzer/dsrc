@@ -84,6 +84,13 @@ public class transport_member extends seated_combat
         return SCRIPT_CONTINUE;
     }
 
+    public int OnHateTargetChanged(obj_id self, obj_id target) throws InterruptedException
+    {
+        int result = super.OnHateTargetChanged(self, target);
+        mounted_attacks.clearMountedPersonalLookAt(self);
+        return result;
+    }
+
     public void selectWeapon(obj_id target) throws InterruptedException
     {
         if (!mounted_attacks.stowPersonalWeapon(getSelf()))
