@@ -93,6 +93,7 @@ public class transport_member extends seated_combat
     {
         obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
         if (!transport_site.member(site, self) || transport_site.stayAboard(site)
+                || !mounted_attacks.shot(self)
                 || getIntObjVar(self, transport_site.K + "seat") != 0
                 || !transport_site.living(self))
         {
@@ -160,6 +161,10 @@ public class transport_member extends seated_combat
 
     public boolean canFireSeated(obj_id self, obj_id target) throws InterruptedException
     {
+        if (!mounted_attacks.shot(self))
+        {
+            return false;
+        }
         if (!isIdValid(seatedCombatDriver(self)))
         {
             return canFirePistol(self, target); // Retain parked deploy-mode driver.
@@ -223,6 +228,10 @@ public class transport_member extends seated_combat
 
     public String seatedFireRefusal(obj_id self, obj_id target) throws InterruptedException
     {
+        if (!mounted_attacks.shot(self))
+        {
+            return "personalAttacksDisabled";
+        }
         obj_id site = getObjIdObjVar(self, transport_site.K + "owner");
         obj_id weapon = getCurrentWeapon(self);
         if (hasObjVar(site, transport_site.K + "footCombat"))

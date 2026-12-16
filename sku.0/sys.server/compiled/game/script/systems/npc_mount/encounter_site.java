@@ -86,6 +86,13 @@ public class encounter_site extends script.base_script
             return SCRIPT_CONTINUE; // Disabled placeholder is not a world-origin spawn.
         }
         String invulnerable = dataTableGetString(TABLE, row, "invulnerable");
+        String attacks = dataTableHasColumn(TABLE, "rider_attacks")
+                ? dataTableGetString(TABLE, row, "rider_attacks") : "";
+        if (!mounted_attacks.valid(attacks, false))
+        {
+            squad_monitor.event(self, "encounterSpawnRejected", "reason=mountedAttackProfile profile=" + attacks);
+            return SCRIPT_CONTINUE;
+        }
         if (!"none".equals(invulnerable) && !"vehicle".equals(invulnerable) && !"rider".equals(invulnerable))
         {
             return SCRIPT_CONTINUE; // Reject a bad protection policy before creating either actor.
@@ -138,6 +145,7 @@ public class encounter_site extends script.base_script
         create.addDestroyMessage(rider, "encounterRiderLost", 3, self);
         create.addDestroyMessage(mount, "encounterMountLost", 3, self);
         setObjVar(rider, "npcMountEncounter.owner", self);
+        setObjVar(rider, mounted_attacks.PROFILE, attacks);
         setObjVar(rider, GENERATION, generation);
         setObjVar(rider, "npcMountEncounter.kind", "basilisk");
         setObjVar(rider, mount_candidate.INVULNERABLE, invulnerable);

@@ -293,6 +293,17 @@ public class transport_site extends script.base_script
             return false;
         }
         String routeName = dataTableGetString(encounter_site.TABLE, r, "route");
+        int attackRow = profile(self);
+        String driverAttacks = dataTableHasColumn(PROFILES, "driver_attacks")
+                ? dataTableGetString(PROFILES, attackRow, "driver_attacks") : "";
+        String passengerAttacks = dataTableHasColumn(PROFILES, "passenger_attacks")
+                ? dataTableGetString(PROFILES, attackRow, "passenger_attacks") : "";
+        if (!mounted_attacks.valid(driverAttacks, true) || !mounted_attacks.valid(passengerAttacks, true))
+        {
+            diagnostic(self, "SpawnRejected", "reason=mountedAttackProfile driver=" + driverAttacks
+                    + " passengers=" + passengerAttacks);
+            return false;
+        }
         boolean hasStop = false;
         for (int s = 0; dataTableOpen(STOPS) && s < dataTableGetNumRows(STOPS); s++)
         {
@@ -364,6 +375,7 @@ public class transport_site extends script.base_script
                 return false;
             }
             bind(self, actors[seat]);
+            setObjVar(actors[seat], mounted_attacks.PROFILE, seat == 0 ? driverAttacks : passengerAttacks);
             setObjVar(actors[seat], K + "seat", seat);
             if (seat == 0)
             {

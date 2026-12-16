@@ -788,19 +788,100 @@ public class mounted_rider extends script.ai.creature_combat
         }
         if (isValidMountedPair(self))
         {
-            queueMountedShot(self, target);
+            attackMounted(self, target);
             return;
         }
         if (hasObjVar(self, OBJVAR_SETUP_COMPLETE))
         {
             retireMountedPair(self, true, "attack.invalidPair");
         }
+        if (isIdValid(getMountId(self)))
+        {
+            return; // A refused/unfinished dismount must not queue stock commands.
+        }
         super.attack(target);
+    }
+
+    public void attackMounted(obj_id self, obj_id target) throws InterruptedException
+    {
+        String mode = mounted_attacks.mode(self);
+        if (!mounted_attacks.shot(self))
+        {
+            mounted_attacks.clearPending(self);
+            return;
+        }
+        if ("shot".equals(mode))
+        {
+            mounted_attacks.clearPending(self);
+            queueMountedShot(self, target);
+            return;
+        }
+        // Stock selection priority and one-shot completion contract. Unlike
+        // stock, rejected mounted actions never survive as a pending action.
+        String forced = getStringObjVar(self, "ai.combat.forcedAction");
+        String pending = getStringObjVar(self, "ai.combat.pendingAction");
+        String oneShot = getStringObjVar(self, "ai.combat.oneShotAction");
+        if (oneShot != null)
+        {
+            if (hasObjVar(self, "oneShotActionComplete"))
+            {
+                mounted_attacks.clearPending(self);
+                return;
+            }
+            forced = oneShot;
+            setObjVar(self, "oneShotActionComplete", 1);
+        }
+        String action = forced;
+        if (action == null && pending != null
+                && getGameTime() - getIntObjVar(self, "ai.combat.pendingActionTime") < 2)
+        {
+            action = pending;
+        }
+        else if (action == null && pending == null)
+        {
+            action = aiGetCombatAction(self);
+        }
+        mounted_attacks.clearPending(self);
+        if (!mounted_attacks.special(self, action))
+        {
+            queueMountedShot(self, target);
+            return;
+        }
+        int eligibility = combat.canPerformAction(action, self);
+        if (eligibility != combat.ACTION_SUCCESS)
+        {
+            if (eligibility == combat.ACTION_INVALID_WEAPON)
+            {
+                clearCombatActions();
+            }
+            if (forced == null)
+            {
+                queueMountedShot(self, target);
+            }
+            return;
+        }
+        combat_data data = combat_engine.getCombatData(action);
+        obj_id weapon = getCurrentWeapon(self);
+        if (data == null || getCooldownTimeLeft(self, getStringCrc(data.cooldownGroup)) > 0.0f
+                || !isIdValid(weapon) || !exists(weapon) || !isIdValid(target) || !exists(target) || isDead(target))
+        {
+            return;
+        }
+        float distance = getDistance(self, target);
+        if ((distance < aiGetWeaponRangeInfo(weapon).maxRange || distance < data.maxRange) && canSee(self, target))
+        {
+            queueCommand(self, getStringCrc(mounted_attacks.command(action).toLowerCase()),
+                    target, "", COMMAND_PRIORITY_DEFAULT);
+            if (action.equals(forced))
+            {
+                removeObjVar(self, "ai.combat.forcedAction");
+            }
+        }
     }
 
     public void queueMountedShot(obj_id self, obj_id target) throws InterruptedException
     {
-        if (!isIdValid(target) || !exists(target) || isDead(target))
+        if (!mounted_attacks.shot(self) || !isIdValid(target) || !exists(target) || isDead(target))
         {
             return;
         }
@@ -917,7 +998,7 @@ public class mounted_rider extends script.ai.creature_combat
 
     public int npcMountedShot(obj_id self, obj_id target, String params, float defaultTime) throws InterruptedException
     {
-        if (!isIdValid(self) || !exists(self) || isPlayer(self) || !hasObjVar(self, OBJVAR_FEATURE) || hasObjVar(self, OBJVAR_RETIRED)
+        if (!isIdValid(self) || !exists(self) || !mounted_attacks.shot(self) || !hasObjVar(self, OBJVAR_FEATURE) || hasObjVar(self, OBJVAR_RETIRED)
                 || setup_sequence.pending(self))
         {
             return SCRIPT_OVERRIDE;
@@ -938,6 +1019,38 @@ public class mounted_rider extends script.ai.creature_combat
         }
         return SCRIPT_CONTINUE;
     }
+
+    public int mountedSpecial(obj_id self, obj_id target, String action, String params) throws InterruptedException
+    {
+        if (!isIdValid(self) || !exists(self) || isPlayer(self) || !mounted_attacks.special(self, action)
+                || !hasObjVar(self, OBJVAR_FEATURE) || hasObjVar(self, OBJVAR_RETIRED)
+                || setup_sequence.pending(self) || !isValidMountedPair(self))
+        {
+            return SCRIPT_OVERRIDE;
+        }
+        return combatStandardAction(action, self, target, params, "", "") ? SCRIPT_CONTINUE : SCRIPT_OVERRIDE;
+    }
+
+    public int npcMounted_co_dm_2(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "co_dm_2", params); }
+    public int npcMounted_co_ae_dm_2(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "co_ae_dm_2", params); }
+    public int npcMounted_co_del_ae_cc_1_2(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "co_del_ae_cc_1_2", params); }
+    public int npcMounted_of_dm_1(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "of_dm_1", params); }
+    public int npcMounted_of_deb_def_1(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "of_deb_def_1", params); }
+    public int npcMounted_of_buff_def_1(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "of_buff_def_1", params); }
+    public int npcMounted_co_dm_8(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "co_dm_8", params); }
+    public int npcMounted_co_ae_dm_3(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "co_ae_dm_3", params); }
+    public int npcMounted_co_del_ae_cc_2_2(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "co_del_ae_cc_2_2", params); }
+    public int npcMounted_co_del_ae_dm_3(obj_id self, obj_id target, String params, float time) throws InterruptedException
+    { return mountedSpecial(self, target, "co_del_ae_dm_3", params); }
 
     public int OnChangedPosture(obj_id self, int oldPosture, int newPosture) throws InterruptedException
     {

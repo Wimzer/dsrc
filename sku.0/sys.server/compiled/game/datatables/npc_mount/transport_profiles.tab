@@ -1,3 +1,3 @@
-mount_template	driver_weapon	projectile_template	driver_hardpoint	projectile_speed	footprint_width	footprint_length	footprint_height	min_x	max_x	min_y	max_y	min_z	max_z	approach_radius	wreck_radius	combat_mode	leash_distance	standoff_distance	target_hysteresis
-s	s	s	s	f	f	f	f	f	f	f	f	f	f	f	f	s[deploy]	f	f	f
-object/mobile/vehicle/landspeeder_desert_skiff.iff		object/weapon/ranged/pistol/shared_pistol_d18.iff	player	150	4	12	4	-2	2	0	4	-6	6	4	8	stay_aboard	150	20	0.2
+mount_template	driver_weapon	projectile_template	driver_hardpoint	projectile_speed	footprint_width	footprint_length	footprint_height	min_x	max_x	min_y	max_y	min_z	max_z	approach_radius	wreck_radius	combat_mode	leash_distance	standoff_distance	target_hysteresis	driver_attacks	passenger_attacks
+s	s	s	s	f	f	f	f	f	f	f	f	f	f	f	f	s[deploy]	f	f	f	s	s
+object/mobile/vehicle/landspeeder_desert_skiff.iff		object/weapon/ranged/pistol/shared_pistol_d18.iff	player	150	4	12	4	-2	2	0	4	-6	6	4	8	stay_aboard	150	20	0.2	none	shot

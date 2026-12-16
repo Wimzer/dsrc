@@ -1,6 +1,6 @@
-site	spawner	enabled	kind	planet	x	y	z	yaw	rider_creature	level	mount_template	device_template	respawn_seconds	invulnerable	route
-s	s	i	s	s	f	f	f	f	s	i	s	s	i	s	s
-theed_basilisk_starport	1095733	1	basilisk	naboo	-4830.0	6.0	4132.0	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	none	
-theed_basilisk_droid_protected	1095735	1	basilisk	naboo	-4845.631	6.0	4117.975	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	vehicle	
-theed_basilisk_rider_protected	1095736	1	basilisk	naboo	-4838.932	6.0	4123.986	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	rider	
-theed_skiff_forecourt	1095734		transport	naboo	-4946.363	6.0	4094.863	161.939878	npc_mount_skiff_thug	0	object/mobile/vehicle/landspeeder_desert_skiff.iff	object/intangible/vehicle/landspeeder_desert_skiff_pcd.iff	180	none	theed_skiff_forecourt_v01
+site	spawner	enabled	kind	planet	x	y	z	yaw	rider_creature	level	mount_template	device_template	respawn_seconds	invulnerable	route	rider_attacks
+s	s	i	s	s	f	f	f	f	s	i	s	s	i	s	s	s
+theed_basilisk_starport	1095733	1	basilisk	naboo	-4830.0	6.0	4132.0	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	none		none
+theed_basilisk_droid_protected	1095735	1	basilisk	naboo	-4845.631	6.0	4117.975	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	vehicle		none
+theed_basilisk_rider_protected	1095736	1	basilisk	naboo	-4838.932	6.0	4123.986	-41.9	npc_mount_mandalorian	90	object/mobile/vehicle/basilisk_war_droid.iff	object/intangible/vehicle/basilisk_war_droid.iff	180	rider		none
+theed_skiff_forecourt	1095734		transport	naboo	-4946.363	6.0	4094.863	161.939878	npc_mount_skiff_thug	0	object/mobile/vehicle/landspeeder_desert_skiff.iff	object/intangible/vehicle/landspeeder_desert_skiff_pcd.iff	180	none	theed_skiff_forecourt_v01	

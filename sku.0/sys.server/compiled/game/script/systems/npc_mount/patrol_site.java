@@ -281,6 +281,18 @@ public class patrol_site extends squad_coordinator
             setObjVar(self, NEXT_SPAWN, getGameTime() + 180);
             return;
         }
+        String leaderAttacks = dataTableHasColumn(FACTIONS, "leader_attacks")
+                ? dataTableGetString(FACTIONS, row, "leader_attacks") : "";
+        String escortAttacks = dataTableHasColumn(FACTIONS, "escort_attacks")
+                ? dataTableGetString(FACTIONS, row, "escort_attacks") : "";
+        if (!mounted_attacks.valid(leaderAttacks, false) || !mounted_attacks.valid(escortAttacks, false))
+        {
+            fail(self, "mountedAttackProfile");
+            squad_monitor.event(self, "siteSpawnRejected", "reason=mountedAttackProfile leader=" + leaderAttacks
+                    + " escorts=" + escortAttacks);
+            setObjVar(self, NEXT_SPAWN, getGameTime() + 180);
+            return;
+        }
         int generation = getIntObjVar(self, GROUP_GENERATION) + 1;
         setObjVar(self, GROUP_GENERATION, generation);
         setObjVar(self, FACTION, faction);
@@ -321,6 +333,7 @@ public class patrol_site extends squad_coordinator
                 return;
             }
             actors[role] = actor;
+            setObjVar(actor, mounted_attacks.PROFILE, role == 0 ? leaderAttacks : escortAttacks);
             setObjVar(self, squad_binding.SITE_ACTORS, actors);
             setObjVar(self, OBJVAR_MEMBERS, actors);
             setObjVar(actor, squad_binding.SITE_OWNER, self);
