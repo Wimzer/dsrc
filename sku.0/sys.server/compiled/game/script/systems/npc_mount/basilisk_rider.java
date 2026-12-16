@@ -180,6 +180,18 @@ public class basilisk_rider extends mounted_rider
                 ? anchor : null;
     }
 
+    public int OnHateTargetChanged(obj_id self, obj_id target) throws InterruptedException
+    {
+        int result = super.OnHateTargetChanged(self, target);
+        if (!hasObjVar(self, ON_FOOT) && "none".equals(mounted_attacks.mode(self)) && isValidMountedPair(self))
+        {
+            // The hate target still aims the droid. Do not publish it as the
+            // humanoid's personal combat-animation target while he is a pilot.
+            setLookAtTarget(self, null);
+        }
+        return result;
+    }
+
     public void attack(obj_id target) throws InterruptedException
     {
         obj_id self = getSelf();
