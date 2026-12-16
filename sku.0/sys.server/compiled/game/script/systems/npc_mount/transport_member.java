@@ -55,6 +55,7 @@ public class transport_member extends seated_combat
 
     public int OnExitedCombat(obj_id self) throws InterruptedException
     {
+        utils.removeScriptVarTree(self, transport_site.K + "seededAttacker");
         transport_site.applyDeploymentHome(self);
         return super.OnExitedCombat(self);
     }
@@ -63,6 +64,46 @@ public class transport_member extends seated_combat
     {
         attacked(self, attacker);
         return SCRIPT_CONTINUE;
+    }
+
+    public int OnCreatureDamaged(obj_id self, obj_id attacker, obj_id weapon, int[] damage) throws InterruptedException
+    {
+        attacked(self, attacker); // Capture before stock agro links or hate cleanup.
+        return super.OnCreatureDamaged(self, attacker, weapon, damage);
+    }
+
+    public int OnIncapacitated(obj_id self, obj_id killer) throws InterruptedException
+    {
+        attacked(self, killer);
+        return super.OnIncapacitated(self, killer);
+    }
+
+    public int OnDeath(obj_id self, obj_id killer, obj_id corpseId) throws InterruptedException
+    {
+        attacked(self, killer);
+        return SCRIPT_CONTINUE;
+    }
+
+    public void selectWeapon(obj_id target) throws InterruptedException
+    {
+        if (!mounted_attacks.stowPersonalWeapon(getSelf()))
+        {
+            super.selectWeapon(target);
+        }
+    }
+
+    public int OnAiPrimaryWeaponEquipped(obj_id self, obj_id weapon) throws InterruptedException
+    {
+        int result = super.OnAiPrimaryWeaponEquipped(self, weapon);
+        mounted_attacks.stowPersonalWeapon(self);
+        return result;
+    }
+
+    public int OnAiSecondaryWeaponEquipped(obj_id self, obj_id weapon) throws InterruptedException
+    {
+        int result = super.OnAiSecondaryWeaponEquipped(self, weapon);
+        mounted_attacks.stowPersonalWeapon(self);
+        return result;
     }
 
     public void attack(obj_id target) throws InterruptedException

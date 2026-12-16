@@ -368,6 +368,7 @@ public class mounted_rider extends script.ai.creature_combat
 
     public void configureMountedMovement(obj_id rider, obj_id mount) throws InterruptedException
     {
+        mounted_attacks.stowPersonalWeapon(rider);
         // Native mount movement follows the driving rider. Do not run a second
         // autonomous mover on the dewback or freeze the rider on duplicate setup.
         if (!hasSuspendedMovement(mount))
@@ -777,6 +778,28 @@ public class mounted_rider extends script.ai.creature_combat
             return null;
         }
         return getObjIdObjVar(rider, OBJVAR_CONTROL_DEVICE);
+    }
+
+    public void selectWeapon(obj_id target) throws InterruptedException
+    {
+        if (!mounted_attacks.stowPersonalWeapon(getSelf()))
+        {
+            super.selectWeapon(target);
+        }
+    }
+
+    public int OnAiPrimaryWeaponEquipped(obj_id self, obj_id weapon) throws InterruptedException
+    {
+        int result = super.OnAiPrimaryWeaponEquipped(self, weapon);
+        mounted_attacks.stowPersonalWeapon(self);
+        return result;
+    }
+
+    public int OnAiSecondaryWeaponEquipped(obj_id self, obj_id weapon) throws InterruptedException
+    {
+        int result = super.OnAiSecondaryWeaponEquipped(self, weapon);
+        mounted_attacks.stowPersonalWeapon(self);
+        return result;
     }
 
     public void attack(obj_id target) throws InterruptedException

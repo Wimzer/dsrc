@@ -505,7 +505,7 @@ public class transport_site extends script.base_script
                 return SCRIPT_CONTINUE;
             }
             obj_id driver = actors[0];
-            boolean newAttacker = true;
+            boolean listed = false;
             obj_id[] targets = getHateList(driver);
             if (targets != null)
             {
@@ -513,19 +513,24 @@ public class transport_site extends script.base_script
                 {
                     if (target == attacker)
                     {
-                        newAttacker = false;
+                        listed = true;
                     }
                 }
             }
+            String seed = K + "seededAttacker." + attacker;
+            // Stock crew agro links may have already inserted the driver at
+            // zero hate before this queued notice. That is not a seeded threat.
+            // Remember the first notice so later native hate reductions win.
+            boolean newAttacker = !listed || (!utils.hasScriptVar(driver, seed) && getHate(driver, attacker) <= 0.0f);
+            utils.setScriptVar(driver, seed, true);
             if (newAttacker)
             {
                 if (!ai_lib.isInCombat(driver))
                 {
                     startCombat(driver, attacker);
                 }
-                // Vehicle damage does not give a rider native damage hate.
-                // startCombat alone creates a zero-hate entry, which cannot
-                // win pursuitTarget. Seed once per new native hate-list entry.
+                // Vehicle damage and a killed passenger need a surviving
+                // positive threat; startCombat alone inserts zero hate.
                 addHate(driver, attacker, 1);
             }
             String stage = getStringObjVar(self, STAGE);
@@ -874,6 +879,7 @@ public class transport_site extends script.base_script
             }
             if (getMountId(actor) == mount)
             {
+                mounted_attacks.stowPersonalWeapon(actor);
                 if (!mounted_rider.isValidMountedContainment(actor, mount))
                 {
                     if (reboard && reboardNativeStalled(self, seat))
@@ -926,6 +932,7 @@ public class transport_site extends script.base_script
             }
             if (accepted)
             {
+                mounted_attacks.stowPersonalWeapon(actor);
                 restoreDeploymentHome(actor);
                 utils.removeScriptVar(self, K + "boardNative." + seat);
             }
